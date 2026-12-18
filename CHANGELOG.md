@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 补充机器/API 接入说明：使用 Gitea 本地机器账号与 PAT，替代尚未实现的 qtcloud-auth OIDC 登录
+
 ## [0.1.0] - 2026-12-18
 
 - 初始化应用仓库：README、CHANGELOG、LICENSE（Apache-2.0）

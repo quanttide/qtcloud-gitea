@@ -73,4 +73,5 @@ terraform apply -var-file=terraform.tfvars
 - Gitea 的 `domain` 默认值与当前部署的 FC 内网触发器主机名一致；若重建函数或触发器导致内网地址变化，需同步更新 `variables.tf` 的 `domain` 默认值并重新 apply。
 - 不绑定自定义域名，不触发 FC 自定义域名的阿里云 ICP 备案校验。
 - Gitea 数据桶已创建并授权给 FC 角色；Gitea 的 S3/MinIO 存储需要单独验证并注入静态访问凭据，不要把访问密钥写入仓库。
+- 机器/API 接入使用 Gitea 本地机器账号与 PAT；口令与令牌由调用方密钥管理保存，不写入仓库或 Terraform 状态。
 - 数据桶和 RDS 数据库均设置了 `prevent_destroy`，销毁前需先确认数据备份和恢复路径。
