@@ -106,13 +106,7 @@ variable "nas_mount_dir" {
 }
 
 variable "domain" {
-  description = "Gitea 访问域名"
+  description = "Gitea 访问域名（FC HTTP 触发器内网地址的主机名，需与 terraform output fc_http_intranet_url 一致）"
   type        = string
-  default     = "gitea.cloud.quanttide.com"
-}
-
-variable "root_url" {
-  description = "Gitea 对外根地址（用于生成克隆地址和回调地址）"
-  type        = string
-  default     = "https://gitea.cloud.quanttide.com/"
+  default     = "qtcloudtea-prod-eqpmuyoyoh.cn-hangzhou-vpc.fcapp.run"
 }

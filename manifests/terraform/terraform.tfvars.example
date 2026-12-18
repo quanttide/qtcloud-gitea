@@ -5,3 +5,5 @@ db_username      = "qtcloud_gitea"
 db_password      = "ChangeMe123!"
 image            = "<ACR实例公网地址，控制台可见，勿入库>/quanttide/qtcloud-gitea:latest"
 # oss_bucket_name = "qtcloud-gitea-data"
+# domain 默认指向 FC HTTP 触发器内网地址；若触发器重建导致地址变化，按 terraform output fc_http_intranet_url 的主机名覆盖
+# domain         = "<FC HTTP 触发器内网域名>"

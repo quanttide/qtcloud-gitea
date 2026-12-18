@@ -12,13 +12,14 @@ qtcloud-gitea 的应用级 Terraform 配置，在阿里云杭州地域部署自�
 
 系统级共享资源由 quanttide-platform 管理，本目录通过 `terraform_remote_state` 引用：VPC、交换机 `cn-hangzhou-k`、安全组、RDS 实例、NAS 文件系统与 k、h 两可用区挂载点。
 
-域名 `gitea.cloud.quanttide.com` 的 DNS、TLS 证书和 FC 自定义域名绑定不在本目录管理，证书内容不进入 Terraform 状态。
+Gitea 不绑定自定义域名，不配置 DNS 和 TLS 证书。FC HTTP 触发器关闭公网 URL，只保留同 VPC 内其他 FC 函数使用的内网触发器地址。
 
 ## 资源与命名
 
 - RDS 数据库：`qtcloud_gitea`，创建在共享 RDS 实例上，账号 `qtcloud_gitea`，权限 `DBOwner`。
 - OSS 桶：`qtcloud-gitea-data`，私有、版本控制、SSE-OSS，对象前缀为 `lfs/`、`attachments/`、`backups/`、`bundles/`、`ci/`。
 - FC 函数：`qtcloud-gitea-prod`，自定义容器，端口 3000，2 vCPU、4 GiB 内存起步。
+- FC HTTP 触发器：关闭公网 URL，仅保留内网地址；同 VPC 内其他 FC 函数通过该地址访问 Gitea。
 - FC 默认角色：`qtcloud-gitea-prod-fc`，授予 VPC 网卡管理权限和数据桶最小读写权限。
 - Terraform state：`qtcloud-gitea/terraform.tfstate`，存放在 `quanttide-terraform-state` 桶。
 
@@ -31,7 +32,7 @@ NAS 使用平台共享文件系统 `quanttide-prod` 的 `cn-hangzhou-k` 挂载�
 └── repositories/
 ```
 
-FC 通过 Gitea 环境变量注入数据库、域名、目录和端口配置。Git SSH 默认关闭（`DISABLE_SSH=true`），对外使用 FC HTTP 触发器或自定义域名提供 HTTPS 访问。
+FC 通过 Gitea 环境变量注入数据库、内网访问地址、目录和端口配置。Git SSH 默认关闭（`DISABLE_SSH=true`），仅同 VPC 内其他 FC 函数通过 FC HTTP 触发器内网地址访问 Gitea 的 Web、API 和 Git HTTP。
 
 ## 使用
 
@@ -67,6 +68,8 @@ terraform apply -var-file=terraform.tfvars
 
 - 数据库密码会进入 Terraform 状态和 FC 环境变量，后续需要迁移到密钥管理或配置中心。
 - 当前 alicloud provider 未提供 FC 弹性伸缩配置资源；最大实例数需要继续在控制台或 `aliyun fc` CLI 设置为 1，Terraform 只管理预留实例 `target=1`。
-- 自定义域名 `gitea.cloud.quanttide.com` 需通过 FC 自定义域名绑定，FC 校验阿里云 ICP 备案；若未通过校验，可先用 FC HTTP 触发器地址访问，待备案/接入完成后再绑定域名。
+- Gitea 不绑定自定义域名；FC HTTP 触发器公网 URL 已关闭，其他 FC 函数需与 Gitea FC 位于同一 VPC，使用 `terraform output fc_http_intranet_url` 得到的内网地址访问。
+- Gitea 的 `domain` 默认值与当前部署的 FC 内网触发器主机名一致；若重建函数或触发器导致内网地址变化，需同步更新 `variables.tf` 的 `domain` 默认值并重新 apply。
+- 不绑定自定义域名，不触发 FC 自定义域名的阿里云 ICP 备案校验。
 - Gitea 数据桶已创建并授权给 FC 角色；Gitea 的 S3/MinIO 存储需要单独验证并注入静态访问凭据，不要把访问密钥写入仓库。
 - 数据桶和 RDS 数据库均设置了 `prevent_destroy`，销毁前需先确认数据备份和恢复路径。

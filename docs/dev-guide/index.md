@@ -8,6 +8,7 @@
 
 - 在国内提供稳定的 Git 仓库访问和代码协作服务。
 - 使用阿里云函数计算 FC 运行 Gitea 应用服务，降低计算层运维成本。
+- 通过 FC HTTP 触发器内网地址向同 VPC 内其他 FC 函数提供服务，不绑定公网域名。
 - 使用 NAS 持久化存储 Git 仓库、配置和运行数据，避免数据依赖 FC 实例本地磁盘。
 - 使用 RDS PostgreSQL 保存 Gitea 元数据。
 - 使用 OSS 保存适合对象存储的文件，并支持跨地域 Git 数据中转。
@@ -19,12 +20,13 @@
 ## 2. 总体架构
 
 ```text
-                         开发者
+                同 VPC 的其他 FC 函数
                            |
-                           | HTTPS
+                           | HTTPS（FC 内网触发器地址）
                            |
                  +-------------------+
-                 | FC 自定义域名/ALB |
+                 | FC HTTP 触发器     |
+                 | 仅内网 URL         |
                  +-------------------+
                            |
                            |
@@ -72,13 +74,12 @@
 - 实例规格：2 vCPU、4 GiB 内存起步，按压力测试结果调整。
 - 容器镜像：固定版本的 Gitea 镜像，存放在 ACR。
 - 网络：VPC 私有网络，与 NAS、RDS 位于同一 VPC。
-- 公网入口：FC HTTP 触发器绑定自定义域名，必要时前置 ALB。
+- 访问入口：FC HTTP 触发器仅保留内网 URL，供同 VPC 内其他 FC 函数访问；关闭公网 URL，不绑定自定义域名。
 - 实例策略：最大实例数限制为 1，配置预留实例。
 
 FC 负责：
 
-- Gitea Web 服务。
-- Git over HTTP/HTTPS。
+- 向同 VPC 内其他 FC 函数提供 Gitea Web、API 和 Git over HTTP/HTTPS 服务。
 - Gitea 后台任务。
 - 与 RDS、NAS、OSS 的连接。
 
@@ -180,23 +181,28 @@ Gitea 以自定义容器镜像部署为 FC 函数。基础设施代码位于 `ma
 1. 构建或拉取固定版本的 Gitea 镜像，推送到 ACR。
 2. 创建 FC 自定义容器函数，指定镜像和 3000 端口。
 3. 配置 VPC、安全组和 NAS 挂载点，映射配置、运行数据和仓库目录。
-4. 通过环境变量或 NAS 中的配置文件注入数据库连接、域名、邮件服务等配置。
+4. 通过环境变量或 NAS 中的配置文件注入数据库连接、内网访问地址、邮件服务等配置。
 5. 设置最大实例数为 1，配置预留实例、健康检查和 HTTP 触发器。
-6. 绑定自定义域名并配置 TLS 证书。
+6. 关闭 HTTP 触发器公网 URL，仅保留内网地址，并将 Gitea 的 `DOMAIN`、`ROOT_URL` 与该内网地址对齐。
 
 生产部署时应固定经过验证的 Gitea 镜像版本，不建议长期使用浮动的 `stable` 标签。
 
-数据库连接、域名、邮件服务等配置写入 Gitea 配置文件或 FC 环境变量。FC 函数、触发器和挂载配置应纳入版本管理，便于重建。
+数据库连接、内网访问地址、邮件服务等配置写入 Gitea 配置文件或 FC 环境变量。FC 函数、触发器和挂载配置应纳入版本管理，便于重建。
 
-### 4.2 网络入口
+### 4.2 内网入口
 
-建议使用：
+Gitea 不绑定自定义域名，仅使用 FC HTTP 触发器的内网地址：
 
 ```text
-https://gitea.cloud.quanttide.com
+https://<FC HTTP 触发器内网域名>
 ```
 
-HTTPS 流量通过 FC HTTP 触发器承载，绑定自定义域名并配置 TLS 证书；如需统一流量治理，可在前部使用 ALB 转发到 FC 函数。
+该地址形如 `https://<函数域名>.cn-hangzhou-vpc.fcapp.run`，由 FC 生成，可通过 `terraform output fc_http_intranet_url` 获取。
+
+- FC HTTP 触发器关闭公网 URL（`disableURLInternet=true`）。
+- 只有与 Gitea FC 位于同一 VPC 的其他 FC 函数可以访问该内网地址。
+- Gitea 的 `DOMAIN` 和 `ROOT_URL` 必须与该内网地址保持一致，以便克隆地址和回调地址正确。
+- 不配置公网 DNS、TLS 证书和自定义域名绑定，不触发 FC 自定义域名的阿里云 ICP 备案校验。
 
 FC HTTP 触发器不提供原生 TCP/SSH 入口，Git SSH 暂不直接由 FC 提供。如必须保留 SSH 方式，需要部署独立 TCP 网关转发到 Gitea SSH 服务并单独验证；否则 Git 操作统一使用 HTTPS。
 
@@ -205,8 +211,8 @@ FC HTTP 触发器不提供原生 TCP/SSH 入口，Git SSH 暂不直接由 FC 提
 - RDS 不开放公网访问。
 - NAS 仅允许指定 VPC 内的 FC 函数访问。
 - Gitea 不直接暴露公网管理端口。
-- FC 仅暴露必要的 HTTPS 入口，HTTP 触发器启用鉴权或限制访问来源。
-- HTTPS 配置有效 TLS 证书。
+- FC HTTP 触发器关闭公网 URL，仅保留内网入口。
+- 其他 FC 函数必须位于同一 VPC，并通过 FC 内网触发器地址访问 Gitea。
 - FC 通过 VPC 和安全组限制访问来源。
 
 ## 5. GitHub 同步
@@ -233,8 +239,8 @@ Git Relay 是独立的 Git 同步服务，不与 Gitea 主服务耦合。
 1. 从 GitHub 获取仓库更新。
 2. 生成 Git Bundle 或其他可验证的同步包。
 3. 上传同步包到 OSS。
-4. 国内同步端从 OSS 下载同步包。
-5. 将更新导入国内 Gitea。
+4. 国内同步端（同 VPC 内的 FC 函数）从 OSS 下载同步包。
+5. 通过 FC 内网地址将更新导入国内 Gitea。
 6. 记录同步状态和失败原因。
 
 反向同步则由国内同步端生成同步包，海外 FC 函数获取后推送到 GitHub。
@@ -290,7 +296,7 @@ Gitea Actions 作为后续独立的 CI 能力建设。
 
 初期不要求部署 Actions Runner。
 
-后续可以独立评估 Runner 的部署方式，例如独立容器实例或按需创建的任务执行环境，不复用 Gitea FC 函数实例。
+后续可以独立评估 Runner 的部署方式，例如同 VPC 内的容器实例或按需创建的任务执行环境，不复用 Gitea FC 函数实例；Runner 需能访问 Gitea 的 FC HTTP 触发器内网地址。
 
 CI 执行目录应独立于 Gitea 在线仓库目录。Runner 通过 Git 协议获取代码，执行完成后再通过 Git 协议提交或推送结果，不直接修改 Gitea 的 NAS 仓库目录。
 
@@ -311,7 +317,7 @@ CI 执行目录应独立于 Gitea 在线仓库目录。Runner 通过 Git 协议�
 - 创建 FC 自定义容器函数。
 - 配置 Gitea 数据目录和 NAS 仓库目录。
 - 配置 PostgreSQL。
-- 配置域名和 HTTPS。
+- 配置 FC 内网触发器并关闭公网 URL，将 Gitea 的 `DOMAIN`、`ROOT_URL` 对齐内网触发器地址。
 - 配置 FC 预留实例和最大实例数。
 - 创建管理员账号和组织。
 
@@ -345,8 +351,9 @@ CI 执行目录应独立于 Gitea 在线仓库目录。Runner 通过 Git 协议�
 
 ## 9. 验收标准
 
-- Web 服务：可以通过 HTTPS 正常访问。
-- Git HTTP：Clone、Fetch、Push 正常。
+- 内网访问：同 VPC 内其他 FC 函数可以通过 FC 内网 HTTPS 地址访问 Gitea。
+- 公网入口：FC HTTP 触发器公网 URL 已关闭，不绑定自定义域名。
+- Git HTTP：同 VPC 内 FC 通过内网地址完成 Clone、Fetch、Push。
 - Git SSH：FC 不直接提供 SSH；如通过独立 TCP 网关接入，SSH Clone 和 Push 正常。
 - 数据库：Gitea 元数据正常持久化。
 - 仓库存储：仓库数据实际存储在 NAS。
@@ -365,10 +372,10 @@ CI 执行目录应独立于 Gitea 在线仓库目录。Runner 通过 Git 协议�
 - 仓库存储层：阿里云 NAS，通过 NFS 挂载。
 - 数据库层：阿里云 RDS PostgreSQL。
 - 对象存储层：阿里云 OSS。
-- 访问层：域名 + HTTPS；SSH 如需要经独立 TCP 网关接入。
+- 访问层：FC HTTP 触发器内网 HTTPS 地址，同 VPC 内其他 FC 函数直接访问；不绑定自定义域名，SSH 如需要经独立 TCP 网关接入。
 - 同步层：独立 Git Relay（海外 FC 函数）+ OSS 异步中转。
 - CI 层：后续独立建设 Gitea Actions Runner。
 
 初期采用单 Gitea FC 函数，最大实例数限制为 1，不引入复杂的多实例集群。
 
-这套架构将 Gitea 应用、Git 仓库、数据库和对象存储分离，既能控制初期部署复杂度，也为后续扩容、备份和 CI 建设保留空间。
+这套架构将 Gitea 应用、Git 仓库、数据库和对象存储分离，并仅通过 FC 内网触发器对同 VPC 内其他 FC 函数提供服务，既能控制初期部署复杂度，也为后续扩容、备份和 CI 建设保留空间。

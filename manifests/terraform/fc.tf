@@ -105,7 +105,7 @@ resource "alicloud_fcv3_function" "this" {
     GITEA__security__INTERNAL_TOKEN = local.gitea_internal_token
 
     GITEA__server__DOMAIN      = var.domain
-    GITEA__server__ROOT_URL    = var.root_url
+    GITEA__server__ROOT_URL    = local.gitea_root_url
     GITEA__server__HTTP_PORT   = "3000"
     GITEA__server__DISABLE_SSH = "true"
 
@@ -122,15 +122,16 @@ resource "alicloud_fcv3_function" "this" {
   }
 }
 
-# HTTP 触发器：对外提供 HTTPS 直连入口（自定义域名和证书不在 Terraform 中管理）
+# HTTP 触发器：仅保留 FC 内网入口，供同 VPC 内其他 FC 函数访问（不绑定自定义域名）
 resource "alicloud_fcv3_trigger" "http" {
   function_name = alicloud_fcv3_function.this.function_name
   trigger_name  = "http"
   trigger_type  = "http"
   qualifier     = "LATEST"
+  description   = "FC 内网访问入口（公网 URL 已关闭）"
   trigger_config = jsonencode({
     authType           = "anonymous"
-    disableURLInternet = false
+    disableURLInternet = true
     methods            = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
   })
 }
