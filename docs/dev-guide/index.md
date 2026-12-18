@@ -2,12 +2,13 @@
 
 ## 1. 建设目标
 
-在阿里云部署自托管 Gitea，为量潮内部项目提供稳定、可控的 Git 仓库服务。
+在阿里云函数计算 FC 上部署自托管 Gitea，为量潮内部项目提供稳定、可控的 Git 仓库服务。
 
 建设目标：
 
 - 在国内提供稳定的 Git 仓库访问和代码协作服务。
-- 使用 NAS 持久化存储 Git 仓库，避免仓库数据依赖 ECS 本地磁盘。
+- 使用阿里云函数计算 FC 运行 Gitea 应用服务，降低计算层运维成本。
+- 使用 NAS 持久化存储 Git 仓库、配置和运行数据，避免数据依赖 FC 实例本地磁盘。
 - 使用 RDS PostgreSQL 保存 Gitea 元数据。
 - 使用 OSS 保存适合对象存储的文件，并支持跨地域 Git 数据中转。
 - 保留与 GitHub 的仓库同步能力，降低国内访问 GitHub 不稳定的影响。
@@ -20,17 +21,17 @@
 ```text
                          开发者
                            |
-                           | HTTPS / SSH
+                           | HTTPS
                            |
-                    +-------------+
-                    |  SLB / ALB  |
-                    +-------------+
+                 +-------------------+
+                 | FC 自定义域名/ALB |
+                 +-------------------+
                            |
                            |
-                    +-------------+
-                    | Gitea ECS   |
-                    | Docker      |
-                    +-------------+
+                 +-------------------+
+                 | FC 函数           |
+                 | Gitea 自定义容器  |
+                 +-------------------+
                        |       |
              Git 仓库  |       | 元数据
                        |       |
@@ -47,10 +48,10 @@
 
                    GitHub 同步
                        |
-                 +-------------+
-                 | Git Relay   |
-                 | 海外节点     |
-                 +-------------+
+                 +----------------+
+                 | Git Relay      |
+                 | 海外 FC 函数    |
+                 +----------------+
                        |
                        | 异步文件中转
                        |
@@ -61,34 +62,37 @@
 
 ## 3. 阿里云资源规划
 
-### 3.1 ECS：Gitea 应用服务
+### 3.1 FC：Gitea 应用服务
 
-部署一台 ECS，使用 Docker Compose 运行 Gitea。
+使用阿里云函数计算 FC，以自定义容器方式运行 Gitea。
 
 初始建议：
 
-- 实例数量：1 台。
-- 操作系统：Alibaba Cloud Linux / Ubuntu LTS。
-- CPU：2 vCPU。
-- 内存：4 GiB。
-- 系统盘：40–100 GiB ESSD。
-- 部署方式：Docker Compose。
-- 网络：VPC 私有网络。
-- 公网入口：ALB 或 SLB。
+- 部署形态：FC 自定义容器。
+- 实例规格：2 vCPU、4 GiB 内存起步，按压力测试结果调整。
+- 容器镜像：固定版本的 Gitea 镜像，存放在 ACR。
+- 网络：VPC 私有网络，与 NAS、RDS 位于同一 VPC。
+- 公网入口：FC HTTP 触发器绑定自定义域名，必要时前置 ALB。
+- 实例策略：最大实例数限制为 1，配置预留实例。
 
-ECS 负责：
+FC 负责：
 
 - Gitea Web 服务。
 - Git over HTTP/HTTPS。
-- Git SSH 服务。
 - Gitea 后台任务。
 - 与 RDS、NAS、OSS 的连接。
 
-初期采用单实例部署，避免多实例同时操作仓库带来的文件锁和一致性问题。
+FC 运行形态需要关注以下限制：
+
+- 实例本地磁盘不持久，配置、运行数据和仓库必须存放在 NAS、RDS 或 OSS。
+- 实例可能被冻结或回收，需要配置预留实例并验证 Gitea 队列和后台任务。
+- HTTP 触发器不提供原生 TCP/SSH 入口，Git SSH 需要独立 TCP 网关，或仅使用 HTTPS。
+
+初期采用单实例部署，最大实例数限制为 1，避免多实例同时操作仓库带来的文件锁和一致性问题。
 
 ### 3.2 NAS：Git 仓库存储
 
-使用阿里云 NAS，通过 NFS 挂载到 Gitea ECS。
+使用阿里云 NAS，通过 NFS 挂载到 FC 函数实例。
 
 建议初期选择通用型 NAS，具体性能规格根据仓库规模和并发访问量评估。
 
@@ -96,6 +100,8 @@ ECS 负责：
 
 ```text
 /mnt/gitea/
+├── data/
+│   └── conf/
 └── repositories/
     ├── organization-a/
     │   ├── project-a.git/
@@ -111,15 +117,16 @@ Gitea 配置：
 ROOT = /data/git/repositories
 ```
 
-Docker 容器将 NAS 挂载目录映射到 `/data/git/repositories`。
+FC 函数将 NAS 的 `repositories/` 映射到函数内的 `/data/git/repositories`，将 `data/` 映射到 `/data/gitea`，配置文件位于 `data/conf/` 下，避免实例重建后丢失配置和运行数据。
 
 关键要求：
 
 - 优先评估 NFSv4.0。
 - 确认文件锁、原子重命名和目录操作符合 Git 的使用要求。
-- 确保 Gitea 容器运行用户具有正确的读写权限。
+- 确保 FC 函数运行用户具有正确的读写权限。
 - NAS 挂载必须配置为可靠的启动依赖，避免 NAS 未挂载时 Gitea 向本地空目录写入数据。
 - 对 NAS 吞吐、IOPS、延迟和并发访问进行压力测试。
+- 验证 FC 实例冷启动、冻结和回收重建后 NAS 挂载自动恢复。
 
 NAS 是在线 Git 仓库的权威存储，不使用 OSSFS 将 OSS Bucket 直接挂载为 Git 仓库目录。
 
@@ -131,7 +138,7 @@ NAS 是在线 Git 仓库的权威存储，不使用 OSSFS 将 OSS Bucket 直接�
 
 - 数据库：PostgreSQL。
 - 部署形态：主备高可用。
-- 网络：与 Gitea ECS 位于同一 VPC。
+- 网络：与 Gitea FC 函数位于同一 VPC。
 - 访问方式：私网地址。
 - 备份：启用自动备份。
 - 数据库名称：gitea。
@@ -161,50 +168,22 @@ OSS 同时作为 Git Relay 的异步文件中转介质。
 
 ## 4. Gitea 部署
 
-### 4.1 Docker Compose
+### 4.1 FC 自定义容器
 
-在 ECS 上创建部署目录：
+Gitea 以自定义容器镜像部署为 FC 函数。
 
-```text
-/opt/gitea/
-├── compose.yaml
-├── config/
-└── data/
-```
+部署步骤：
 
-其中：
-
-- `config/` 保存 Gitea 配置。
-- `data/` 保存非仓库类运行数据。
-- NAS 挂载到容器的仓库目录。
-
-示例配置：
-
-```yaml
-services:
-  gitea:
-    image: gitea/gitea:stable
-    container_name: gitea
-    restart: always
-
-    environment:
-      USER_UID: 1000
-      USER_GID: 1000
-
-    ports:
-      - "3000:3000"
-      - "2222:22"
-
-    volumes:
-      - ./data:/data
-      - /mnt/gitea/repositories:/data/git/repositories
-
-    depends_on: []
-```
+1. 构建或拉取固定版本的 Gitea 镜像，推送到 ACR。
+2. 创建 FC 自定义容器函数，指定镜像和 3000 端口。
+3. 配置 VPC、安全组和 NAS 挂载点，映射配置、运行数据和仓库目录。
+4. 通过环境变量或 NAS 中的配置文件注入数据库连接、域名、邮件服务等配置。
+5. 设置最大实例数为 1，配置预留实例、健康检查和 HTTP 触发器。
+6. 绑定自定义域名并配置 TLS 证书。
 
 生产部署时应固定经过验证的 Gitea 镜像版本，不建议长期使用浮动的 `stable` 标签。
 
-数据库连接、域名、SSH 端口、邮件服务等配置写入 Gitea 配置文件或环境变量。
+数据库连接、域名、邮件服务等配置写入 Gitea 配置文件或 FC 环境变量。FC 函数、触发器和挂载配置应纳入版本管理，便于重建。
 
 ### 4.2 网络入口
 
@@ -214,28 +193,24 @@ services:
 https://git.quanttide.com
 ```
 
-HTTPS 流量通过 ALB/SLB 转发至 ECS 的 Gitea Web 服务。
+HTTPS 流量通过 FC HTTP 触发器承载，绑定自定义域名并配置 TLS 证书；如需统一流量治理，可在前部使用 ALB 转发到 FC 函数。
 
-Git SSH 使用独立端口，例如：
-
-```text
-ssh://git@git.quanttide.com:2222/organization/repository.git
-```
+FC HTTP 触发器不提供原生 TCP/SSH 入口，Git SSH 暂不直接由 FC 提供。如必须保留 SSH 方式，需要部署独立 TCP 网关转发到 Gitea SSH 服务并单独验证；否则 Git 操作统一使用 HTTPS。
 
 安全要求：
 
 - RDS 不开放公网访问。
-- NAS 仅允许指定 VPC 内的 ECS 访问。
-- Gitea 管理端口不直接暴露公网。
-- SSH 仅开放必要端口。
+- NAS 仅允许指定 VPC 内的 FC 函数访问。
+- Gitea 不直接暴露公网管理端口。
+- FC 仅暴露必要的 HTTPS 入口，HTTP 触发器启用鉴权或限制访问来源。
 - HTTPS 配置有效 TLS 证书。
-- ECS 使用安全组限制访问来源。
+- FC 通过 VPC 和安全组限制访问来源。
 
 ## 5. GitHub 同步
 
 国内 Gitea 与 GitHub 之间通过独立的 Git Relay 服务同步。
 
-不采用国内 ECS 直接访问 GitHub 的方式作为唯一同步路径。
+不采用国内 FC 函数直接访问 GitHub 的方式作为唯一同步路径。
 
 ### 5.1 同步方向
 
@@ -250,7 +225,7 @@ ssh://git@git.quanttide.com:2222/organization/repository.git
 
 Git Relay 是独立的 Git 同步服务，不与 Gitea 主服务耦合。
 
-建议部署在海外 ECS，负责：
+建议部署在海外区域的 FC 函数，负责：
 
 1. 从 GitHub 获取仓库更新。
 2. 生成 Git Bundle 或其他可验证的同步包。
@@ -259,7 +234,7 @@ Git Relay 是独立的 Git 同步服务，不与 Gitea 主服务耦合。
 5. 将更新导入国内 Gitea。
 6. 记录同步状态和失败原因。
 
-反向同步则由国内同步端生成同步包，海外节点获取后推送到 GitHub。
+反向同步则由国内同步端生成同步包，海外 FC 函数获取后推送到 GitHub。
 
 ### 5.3 OSS 中转可靠性验证
 
@@ -267,8 +242,8 @@ OSS 中转并不意味着自动解决跨境网络问题。
 
 需要单独验证：
 
-- 海外 ECS 到 OSS 的上传成功率。
-- 国内 ECS 到 OSS 的下载成功率。
+- 海外 FC 函数到 OSS 的上传成功率。
+- 国内 FC 函数到 OSS 的下载成功率。
 - 跨地域 OSS 访问的实际网络路径。
 - 大文件上传、断点续传和重试能力。
 - 同步延迟、吞吐和成本。
@@ -283,7 +258,7 @@ OSS 中转并不意味着自动解决跨境网络问题。
 
 - PostgreSQL：RDS 自动备份 + 定期逻辑备份。
 - NAS 仓库：NAS 快照 + 定期 OSS 归档。
-- Gitea 配置：配置文件定期备份到 OSS。
+- Gitea 配置：NAS 配置文件定期备份到 OSS。
 
 备份需要满足：
 
@@ -297,7 +272,7 @@ OSS 中转并不意味着自动解决跨境网络问题。
 1. 恢复 NAS 仓库数据。
 2. 恢复 PostgreSQL。
 3. 恢复 Gitea 配置。
-4. 启动 Gitea。
+4. 部署或启动 FC 函数。
 5. 验证仓库、用户、权限和协作数据。
 
 ## 7. Gitea Actions
@@ -312,7 +287,7 @@ Gitea Actions 作为后续独立的 CI 能力建设。
 
 初期不要求部署 Actions Runner。
 
-后续可以独立评估 Runner 的部署方式，例如 ECS 常驻 Runner 或按需创建的任务执行环境。
+后续可以独立评估 Runner 的部署方式，例如独立容器实例或按需创建的任务执行环境，不复用 Gitea FC 函数实例。
 
 CI 执行目录应独立于 Gitea 在线仓库目录。Runner 通过 Git 协议获取代码，执行完成后再通过 Git 协议提交或推送结果，不直接修改 Gitea 的 NAS 仓库目录。
 
@@ -321,19 +296,20 @@ CI 执行目录应独立于 Gitea 在线仓库目录。Runner 通过 Git 协议�
 ### 阶段一：基础设施
 
 - 创建 VPC 和安全组。
-- 创建 ECS。
-- 创建 NAS 并完成 NFS 挂载。
+- 创建 NAS 并完成 NFS 挂载配置。
 - 创建 RDS PostgreSQL。
 - 创建 OSS Bucket。
-- 验证 ECS 到 NAS、RDS、OSS 的连通性。
+- 创建 ACR 仓库并准备 FC 部署权限。
+- 验证 FC 到 NAS、RDS、OSS 的连通性。
 
 ### 阶段二：部署 Gitea
 
-- 部署 Docker 和 Docker Compose。
-- 配置 Gitea 数据目录。
+- 构建或同步固定版本的 Gitea 镜像到 ACR。
+- 创建 FC 自定义容器函数。
+- 配置 Gitea 数据目录和 NAS 仓库目录。
 - 配置 PostgreSQL。
-- 配置 NAS 仓库目录。
-- 配置域名、HTTPS 和 SSH。
+- 配置域名和 HTTPS。
+- 配置 FC 预留实例和最大实例数。
 - 创建管理员账号和组织。
 
 ### 阶段三：验证
@@ -344,13 +320,14 @@ CI 执行目录应独立于 Gitea 在线仓库目录。Runner 通过 Git 协议�
 - 大仓库 Clone 和 Push。
 - 多用户并发操作。
 - NAS 文件锁和权限。
-- ECS 重启后的自动恢复。
+- FC 冷启动、实例冻结和回收后的自动恢复。
+- FC 后台任务和队列执行。
 - RDS 备份和恢复。
 - NAS 备份和恢复。
 
 ### 阶段四：GitHub 同步
 
-- 部署海外 Git Relay。
+- 部署海外 Git Relay（FC 函数）。
 - 实现 Git Bundle 生成和导入。
 - 接入 OSS 中转。
 - 验证跨境上传和下载。
@@ -367,11 +344,12 @@ CI 执行目录应独立于 Gitea 在线仓库目录。Runner 通过 Git 协议�
 
 - Web 服务：可以通过 HTTPS 正常访问。
 - Git HTTP：Clone、Fetch、Push 正常。
-- Git SSH：SSH Clone、Push 正常。
+- Git SSH：FC 不直接提供 SSH；如通过独立 TCP 网关接入，SSH Clone 和 Push 正常。
 - 数据库：Gitea 元数据正常持久化。
 - 仓库存储：仓库数据实际存储在 NAS。
 - 文件系统：Git 并发操作及锁机制正常。
-- 服务恢复：ECS 重启后 Gitea 自动恢复。
+- 服务恢复：FC 实例冷启动、冻结或回收后 Gitea 自动恢复。
+- 后台任务：队列、Web Hook 和镜像同步任务正常执行。
 - 数据备份：数据库和仓库均可恢复。
 - GitHub 同步：可以完成双向指定方向的同步。
 - 网络可靠性：OSS 中转链路通过实际测试。
@@ -380,14 +358,14 @@ CI 执行目录应独立于 Gitea 在线仓库目录。Runner 通过 Git 协议�
 
 量潮自托管 Gitea 采用以下架构：
 
-- 计算层：阿里云 ECS + Docker Compose。
+- 计算层：阿里云函数计算 FC + 自定义容器。
 - 仓库存储层：阿里云 NAS，通过 NFS 挂载。
 - 数据库层：阿里云 RDS PostgreSQL。
 - 对象存储层：阿里云 OSS。
-- 访问层：域名 + HTTPS + SSH。
-- 同步层：独立 Git Relay + OSS 异步中转。
+- 访问层：域名 + HTTPS；SSH 如需要经独立 TCP 网关接入。
+- 同步层：独立 Git Relay（海外 FC 函数）+ OSS 异步中转。
 - CI 层：后续独立建设 Gitea Actions Runner。
 
-初期采用单 Gitea ECS 实例，不引入复杂的多实例集群。
+初期采用单 Gitea FC 函数，最大实例数限制为 1，不引入复杂的多实例集群。
 
 这套架构将 Gitea 应用、Git 仓库、数据库和对象存储分离，既能控制初期部署复杂度，也为后续扩容、备份和 CI 建设保留空间。
