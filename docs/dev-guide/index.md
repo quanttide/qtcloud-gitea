@@ -204,6 +204,8 @@ https://<FC HTTP 触发器内网域名>
 - Gitea 的 `DOMAIN` 和 `ROOT_URL` 必须与该内网地址保持一致，以便克隆地址和回调地址正确。
 - 不配置公网 DNS、TLS 证书和自定义域名绑定，不触发 FC 自定义域名的阿里云 ICP 备案校验。
 
+`qtcloud provider` 与 Gitea FC 同属 `quanttide-platform` 的系统级 VPC 和安全组，访问方式与 `qtcloud` 访问 `qtcloud-pi` 私网地址一致：直接将该内网触发器地址作为基址使用（`terraform output -raw fc_http_intranet_url`），无需额外流量令牌。
+
 FC HTTP 触发器不提供原生 TCP/SSH 入口，Git SSH 暂不直接由 FC 提供。如必须保留 SSH 方式，需要部署独立 TCP 网关转发到 Gitea SSH 服务并单独验证；否则 Git 操作统一使用 HTTPS。
 
 安全要求：
@@ -352,6 +354,7 @@ CI 执行目录应独立于 Gitea 在线仓库目录。Runner 通过 Git 协议�
 ## 9. 验收标准
 
 - 内网访问：同 VPC 内其他 FC 函数可以通过 FC 内网 HTTPS 地址访问 Gitea。
+- qtcloud 内网接入：与 `qtcloud` 访问 `qtcloud-pi` 相同，`qtcloud provider` 可通过 Gitea FC 内网触发器地址访问（`/api/healthz` 返回 `status: pass`）。
 - 公网入口：FC HTTP 触发器公网 URL 已关闭，不绑定自定义域名。
 - Git HTTP：同 VPC 内 FC 通过内网地址完成 Clone、Fetch、Push。
 - Git SSH：FC 不直接提供 SSH；如通过独立 TCP 网关接入，SSH Clone 和 Push 正常。

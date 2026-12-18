@@ -19,7 +19,7 @@ output "fc_function_name" {
 }
 
 output "fc_http_intranet_url" {
-  description = "FC HTTP 触发器内网地址（同 VPC 内其他 FC 函数的访问入口）"
+  description = "FC HTTP 触发器内网地址（同 VPC 内其他 FC 函数，含 qtcloud provider 的访问入口）"
   value       = try(alicloud_fcv3_trigger.http.http_trigger[0].url_intranet, "尚未创建")
 }
 

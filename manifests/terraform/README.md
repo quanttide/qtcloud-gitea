@@ -69,6 +69,7 @@ terraform apply -var-file=terraform.tfvars
 - 数据库密码会进入 Terraform 状态和 FC 环境变量，后续需要迁移到密钥管理或配置中心。
 - 当前 alicloud provider 未提供 FC 弹性伸缩配置资源；最大实例数需要继续在控制台或 `aliyun fc` CLI 设置为 1，Terraform 只管理预留实例 `target=1`。
 - Gitea 不绑定自定义域名；FC HTTP 触发器公网 URL 已关闭，其他 FC 函数需与 Gitea FC 位于同一 VPC，使用 `terraform output fc_http_intranet_url` 得到的内网地址访问。
+- `qtcloud provider` 与 Gitea FC 同处平台 VPC 与安全组，可直接把 `fc_http_intranet_url` 作为基址访问 Gitea，方式与 `qtcloud` 访问 `qtcloud-pi` 的私网基址一致，无需额外流量令牌。
 - Gitea 的 `domain` 默认值与当前部署的 FC 内网触发器主机名一致；若重建函数或触发器导致内网地址变化，需同步更新 `variables.tf` 的 `domain` 默认值并重新 apply。
 - 不绑定自定义域名，不触发 FC 自定义域名的阿里云 ICP 备案校验。
 - Gitea 数据桶已创建并授权给 FC 角色；Gitea 的 S3/MinIO 存储需要单独验证并注入静态访问凭据，不要把访问密钥写入仓库。
