@@ -35,6 +35,14 @@ FC 通过 Gitea 环境变量注入数据库、域名、目录和端口配置。G
 
 ## 使用
 
+推荐通过 GitHub Actions 部署：`.github/workflows/deploy.yml` 会构建 `src/container` 容器镜像并推送到 ACR `quanttide/qtcloud-gitea`，再执行 Terraform apply。手动触发：
+
+```sh
+gh workflow run deploy.yml -R quanttide/qtcloud-gitea -f gitea_version=28.5.0
+```
+
+本地手动部署：
+
 ```sh
 cd manifests/terraform
 
@@ -44,7 +52,7 @@ terraform init \
   -backend-config="region=cn-hangzhou"
 
 cp terraform.tfvars.example terraform.tfvars
-# 填写 db_password、image
+# 填写 db_password、image（ACR 地址 /quanttide/qtcloud-gitea:<版本>）
 
 terraform plan -var-file=terraform.tfvars
 terraform apply -var-file=terraform.tfvars
@@ -56,7 +64,7 @@ terraform apply -var-file=terraform.tfvars
 
 - quanttide-platform 的状态文件已存在，包含 VPC、交换机、安全组、RDS、NAS 文件系统及挂载点输出。
 - 共享 RDS 实例处于运行状态，白名单覆盖 FC 所在交换机网段 `10.0.1.0/24`。
-- ACR 中已有可被 FC 同地域拉取的 Gitea 镜像，并在 `image` 变量中填写固定版本标签。
+- ACR 仓库 `quanttide/qtcloud-gitea` 存在且可被 FC 同地域拉取，镜像标签固定为 Gitea 版本号（使用部署流水线时自动构建推送）。
 - NAS 上预建 Gitea 目录，属主与 FC 挂载 UID/GID 一致：
 
 ```sh
@@ -69,5 +77,6 @@ chown -R 1000:1000 /mnt/gitea/qtcloud-gitea-prod
 
 - 数据库密码会进入 Terraform 状态和 FC 环境变量，后续需要迁移到密钥管理或配置中心。
 - 当前 alicloud provider 未提供 FC 弹性伸缩配置资源；最大实例数需要继续在控制台或 `aliyun fc` CLI 设置为 1，Terraform 只管理预留实例 `target=1`。
+- 自定义域名 `gitea.cloud.quanttide.com` 需通过 FC 自定义域名绑定，FC 校验阿里云 ICP 备案；若未通过校验，可先用 FC HTTP 触发器地址访问，待备案/接入完成后再绑定域名。
 - Gitea 数据桶已创建并授权给 FC 角色；Gitea 的 S3/MinIO 存储需要单独验证并注入静态访问凭据，不要把访问密钥写入仓库。
 - 数据桶和 RDS 数据库均设置了 `prevent_destroy`，销毁前需先确认数据备份和恢复路径。
