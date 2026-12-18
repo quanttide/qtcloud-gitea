@@ -82,17 +82,34 @@ resource "alicloud_fcv3_function" "this" {
     GITEA_CUSTOM                 = "${local.gitea_app_dir}/data"
     GITEA__server__APP_DATA_PATH = "${local.gitea_app_dir}/data"
     GITEA__repository__ROOT      = "${local.gitea_app_dir}/repositories"
-    GITEA__database__DB_TYPE     = "postgres"
-    GITEA__database__HOST        = "${data.terraform_remote_state.platform.outputs.rds_connection_string}:${data.terraform_remote_state.platform.outputs.rds_port}"
-    GITEA__database__NAME        = alicloud_db_database.this.data_base_name
-    GITEA__database__USER        = alicloud_db_account.this.account_name
-    GITEA__database__PASSWD      = var.db_password
-    GITEA__database__SSL_MODE    = "disable"
-    GITEA__server__DOMAIN        = var.domain
-    GITEA__server__ROOT_URL      = var.root_url
-    GITEA__server__HTTP_PORT     = "3000"
-    GITEA__server__DISABLE_SSH   = "true"
-    ALIBABA_CLOUD_ECS_METADATA   = alicloud_ram_role.fc.role_name
+
+    # 官方镜像模板里的其余路径默认落在容器临时盘，全部改到 NAS 的应用目录
+    GITEA__repository_0X2E_local__LOCAL_COPY_PATH = "${local.gitea_app_dir}/data/tmp/local-repo"
+    GITEA__repository_0X2E_upload__TEMP_PATH      = "${local.gitea_app_dir}/data/uploads"
+    GITEA__indexer__ISSUE_INDEXER_PATH            = "${local.gitea_app_dir}/data/indexers/issues.bleve"
+    GITEA__session__PROVIDER_CONFIG               = "${local.gitea_app_dir}/data/sessions"
+    GITEA__picture__AVATAR_UPLOAD_PATH            = "${local.gitea_app_dir}/data/avatars"
+    GITEA__picture__REPOSITORY_AVATAR_UPLOAD_PATH = "${local.gitea_app_dir}/data/repo-avatars"
+    GITEA__attachment__PATH                       = "${local.gitea_app_dir}/data/attachments"
+    GITEA__log__ROOT_PATH                         = "${local.gitea_app_dir}/data/log"
+    GITEA__lfs__PATH                              = "${local.gitea_app_dir}/data/lfs"
+
+    GITEA__database__DB_TYPE  = "postgres"
+    GITEA__database__HOST     = "${data.terraform_remote_state.platform.outputs.rds_connection_string}:${data.terraform_remote_state.platform.outputs.rds_port}"
+    GITEA__database__NAME     = alicloud_db_database.this.data_base_name
+    GITEA__database__USER     = alicloud_db_account.this.account_name
+    GITEA__database__PASSWD   = var.db_password
+    GITEA__database__SSL_MODE = "disable"
+
+    GITEA__security__SECRET_KEY     = local.gitea_secret_key
+    GITEA__security__INTERNAL_TOKEN = local.gitea_internal_token
+
+    GITEA__server__DOMAIN      = var.domain
+    GITEA__server__ROOT_URL    = var.root_url
+    GITEA__server__HTTP_PORT   = "3000"
+    GITEA__server__DISABLE_SSH = "true"
+
+    ALIBABA_CLOUD_ECS_METADATA = alicloud_ram_role.fc.role_name
   }
 
   tags = {
