@@ -100,24 +100,25 @@ FC 运行形态需要关注以下限制：
 
 ```text
 /mnt/gitea/
-├── data/
-│   └── conf/
-└── repositories/
-    ├── organization-a/
-    │   ├── project-a.git/
-    │   └── project-b.git/
-    └── organization-b/
-        └── project-c.git/
+└── qtcloud-gitea-prod/
+    ├── data/
+    │   └── conf/
+    └── repositories/
+        ├── organization-a/
+        │   ├── project-a.git/
+        │   └── project-b.git/
+        └── organization-b/
+            └── project-c.git/
 ```
 
 Gitea 配置：
 
 ```ini
 [repository]
-ROOT = /data/git/repositories
+ROOT = /mnt/gitea/qtcloud-gitea-prod/repositories
 ```
 
-FC 函数将 NAS 的 `repositories/` 映射到函数内的 `/data/git/repositories`，将 `data/` 映射到 `/data/gitea`，配置文件位于 `data/conf/` 下，避免实例重建后丢失配置和运行数据。
+FC 函数将平台共享 NAS 挂载到 `/mnt/gitea`，Gitea 使用独占目录 `/mnt/gitea/qtcloud-gitea-prod`，配置、运行数据和仓库均落在此目录，避免实例重建后丢失数据。
 
 关键要求：
 
@@ -141,7 +142,7 @@ NAS 是在线 Git 仓库的权威存储，不使用 OSSFS 将 OSS Bucket 直接�
 - 网络：与 Gitea FC 函数位于同一 VPC。
 - 访问方式：私网地址。
 - 备份：启用自动备份。
-- 数据库名称：gitea。
+- 数据库名称：qtcloud_gitea。
 
 Gitea 数据库保存：
 
@@ -166,11 +167,13 @@ OSS 不作为 Git Bare Repository 的在线存储。
 
 OSS 同时作为 Git Relay 的异步文件中转介质。
 
+Gitea 数据桶使用 `qtcloud-gitea-data`，按 `lfs/`、`attachments/`、`backups/`、`bundles/`、`ci/` 前缀组织对象。
+
 ## 4. Gitea 部署
 
 ### 4.1 FC 自定义容器
 
-Gitea 以自定义容器镜像部署为 FC 函数。
+Gitea 以自定义容器镜像部署为 FC 函数。基础设施代码位于 `manifests/terraform/`，应用级资源统一使用 `qtcloud-gitea-prod` 前缀。
 
 部署步骤：
 
@@ -190,7 +193,7 @@ Gitea 以自定义容器镜像部署为 FC 函数。
 建议使用：
 
 ```text
-https://git.quanttide.com
+https://gitea.cloud.quanttide.com
 ```
 
 HTTPS 流量通过 FC HTTP 触发器承载，绑定自定义域名并配置 TLS 证书；如需统一流量治理，可在前部使用 ALB 转发到 FC 函数。

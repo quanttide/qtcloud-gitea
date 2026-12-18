@@ -1,0 +1,7 @@
+# 复制为 terraform.tfvars 并填写实际值
+region           = "cn-hangzhou"
+environment      = "prod"
+db_username      = "qtcloud_gitea"
+db_password      = "ChangeMe123!"
+image            = "<ACR实例公网地址，控制台可见，勿入库>/quanttide/qtcloud-gitea:latest"
+# oss_bucket_name = "qtcloud-gitea-data"
