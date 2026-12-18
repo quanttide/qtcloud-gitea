@@ -1,4 +1,4 @@
-# 部署 provider：推送 tag（provider/*，如 provider/v28.5.0）时，
+# 部署 provider：推送 tag（provider/*）时，
 # 先构建发布 Docker 镜像（Docker Hub + 阿里云 ACR 双通道），再通过 Terraform apply 部署到阿里云 FC。
 #
 # 镜像双通道原因：FC 中国区无法拉取 Docker Hub 镜像（registry not reachable），
@@ -34,7 +34,6 @@ env:
   # ACR 实例地址走 secret（ALIYUN_ACR_REGISTRY）：个人版实例专属域名属敏感信息，不写入代码
   ACR_NAMESPACE: quanttide
   IMAGE_NAME: qtcloud-gitea
-  GITEA_VERSION: '28.5.0'
 
 jobs:
   build-image:
@@ -47,7 +46,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # tag provider/v28.5.0 → 镜像 tag v28.5.0（仅 tag 触发）
+      # tag provider/vX.Y.Z → 镜像 tag vX.Y.Z（仅 tag 触发）
       - name: Resolve Image Tag
         id: image
         run: |
@@ -80,8 +79,6 @@ jobs:
           # FC 3.0 镜像优化器会拒绝（ImageOptimizingFailed: platform of image is unknown/unknown）
           provenance: false
           sbom: false
-          build-args: |
-            GITEA_VERSION=${{ env.GITEA_VERSION }}
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/qtcloud-gitea:${{ steps.image.outputs.tag }}
             ${{ secrets.DOCKERHUB_USERNAME }}/qtcloud-gitea:latest

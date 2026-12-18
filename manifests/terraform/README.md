@@ -35,7 +35,7 @@ FC 通过 Gitea 环境变量注入数据库、域名、目录和端口配置。G
 
 ## 使用
 
-通过 GitHub Actions 部署：推送 `provider/*` tag（如 `provider/v28.5.0`）触发 `.github/workflows/deploy-provider.yml`，构建 `src/provider` 容器镜像推送到 Docker Hub 与 ACR `quanttide/qtcloud-gitea`，再执行 Terraform apply。workflow 不提供手动触发入口。
+通过 GitHub Actions 部署：推送 `provider/*` tag（如 `provider/v0.1.0`）触发 `.github/workflows/deploy-provider.yml`，构建 `src/provider` 容器镜像推送到 Docker Hub 与 ACR `quanttide/qtcloud-gitea`，再执行 Terraform apply。workflow 不提供手动触发入口。
 
 本地手动部署：
 
