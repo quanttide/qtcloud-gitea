@@ -2,4 +2,10 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-18
+
 - 初始化应用仓库：README、CHANGELOG、LICENSE（Apache-2.0）
+- 添加 Gitea 阿里云部署方案，计算层使用 FC 自定义容器
+- 添加应用级 Terraform：FC 函数、HTTP 内网触发器、预留实例、RDS、OSS 与 NAS 挂载
+- 添加 Gitea 容器镜像与 provider 部署流水线
+- 取消自定义域名，同 VPC 内其他 FC 及 qtcloud provider 通过 FC 内网触发器访问 Gitea
