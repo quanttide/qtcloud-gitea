@@ -1,29 +1,29 @@
-# 部署 qtcloud-gitea：构建 Gitea 运行镜像推送到 ACR，再通过 Terraform apply 部署到阿里云 FC。
+# 部署 provider：推送 tag（provider/*，如 provider/v28.5.0）时，
+# 先构建发布 Docker 镜像（Docker Hub + 阿里云 ACR 双通道），再通过 Terraform apply 部署到阿里云 FC。
+#
+# 镜像双通道原因：FC 中国区无法拉取 Docker Hub 镜像（registry not reachable），
+# 部署用镜像固定指向同地域 ACR；Docker Hub 保留为对外分发通道。
 #
 # 所需 GitHub secrets（org 级）：
-#   - ALIYUN_ACCESS_KEY_ID / ALIYUN_ACCESS_KEY_SECRET：RAM 用户 AccessKey（terraform 用）
-#   - ALIYUN_ACR_USERNAME / ALIYUN_ACR_PASSWORD / ALIYUN_ACR_REGISTRY：ACR 固定凭证
-#   - DB_PASSWORD：RDS 数据库账号密码（注入 TF_VAR_db_password）
+#   - ALIYUN_ACCESS_KEY_ID / ALIYUN_ACCESS_KEY_SECRET：RAM 用户 AccessKey（terraform 用，PowerUserAccess）
+#   - ALIYUN_ACR_USERNAME / ALIYUN_ACR_PASSWORD / ALIYUN_ACR_REGISTRY：ACR 固定凭证（docker login；REGISTRY 为本实例公网地址 crpi-xxx.personal.cr.aliyuncs.com）
+#   - DB_PASSWORD：RDS 数据库密码（注入 TF_VAR_db_password）
+#   - DOCKERHUB_USERNAME / DOCKERHUB_PASSWORD：Docker Hub 凭证（双通道之一）
 #
 # 前置条件：
-#   - ACR 仓库 quanttide/qtcloud-gitea 已存在且为 PUBLIC（FC 免凭证直拉）
-#   - OSS 状态桶 quanttide-terraform-state 已存在
+#   - OSS 状态桶已存在（env.TF_STATE_BUCKET）；PowerUserAccess 已含 OSS 权限
+#   - ACR 仓库 quanttide/qtcloud-gitea 已由主账号创建（PUBLIC，FC 免凭证直拉）；
+#     本 workflow 不创建仓库（CI 的 RAM 用户无 ACR 管理权限）
 
-name: Deploy
+name: Deploy Provider
 
 on:
-  workflow_dispatch:
-    inputs:
-      gitea_version:
-        description: Gitea 官方镜像版本
-        required: true
-        default: '28.5.0'
   push:
     tags:
-      - 'deploy/**'
+      - 'provider/**'
 
 concurrency:
-  group: deploy
+  group: deploy-provider
   cancel-in-progress: false
 
 env:
@@ -31,29 +31,37 @@ env:
   TF_VAR_environment: prod
   TF_STATE_BUCKET: quanttide-terraform-state
   TF_STATE_KEY: qtcloud-gitea/terraform.tfstate
+  # ACR 实例地址走 secret（ALIYUN_ACR_REGISTRY）：个人版实例专属域名属敏感信息，不写入代码
   ACR_NAMESPACE: quanttide
   IMAGE_NAME: qtcloud-gitea
+  GITEA_VERSION: '28.5.0'
 
 jobs:
   build-image:
     name: Build & Push Image
     runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Resolve Image Version
+      # tag provider/v28.5.0 → 镜像 tag v28.5.0（仅 tag 触发）
+      - name: Resolve Image Tag
         id: image
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            VERSION="${{ inputs.gitea_version }}"
-          else
-            VERSION="${GITHUB_REF_NAME#deploy/}"
-          fi
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          TAG="${GITHUB_REF_NAME#provider/}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_PASSWORD }}
 
       - name: Login to ACR
         uses: docker/login-action@v3
@@ -65,15 +73,19 @@ jobs:
       - name: Build and Push
         uses: docker/build-push-action@v6
         with:
-          context: src/container
+          context: src/provider
+          file: src/provider/Dockerfile
           push: true
-          # 关闭 provenance/sbom attestation，避免 FC 3.0 镜像优化器拒绝 unknown/unknown 平台
+          # 关键：关闭 provenance/sbom attestation——其 manifest 平台为 unknown/unknown，
+          # FC 3.0 镜像优化器会拒绝（ImageOptimizingFailed: platform of image is unknown/unknown）
           provenance: false
           sbom: false
           build-args: |
-            GITEA_VERSION=${{ steps.image.outputs.version }}
+            GITEA_VERSION=${{ env.GITEA_VERSION }}
           tags: |
-            ${{ secrets.ALIYUN_ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/${{ env.IMAGE_NAME }}:${{ steps.image.outputs.version }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/qtcloud-gitea:${{ steps.image.outputs.tag }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/qtcloud-gitea:latest
+            ${{ secrets.ALIYUN_ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/${{ env.IMAGE_NAME }}:${{ steps.image.outputs.tag }}
             ${{ secrets.ALIYUN_ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/${{ env.IMAGE_NAME }}:latest
 
   deploy:
@@ -83,7 +95,9 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    # 生产环境保护：可在 GitHub Settings → Environments → production 配置 required reviewers（人工审批后才能 apply）
     environment: production
+
     env:
       ALICLOUD_ACCESS_KEY: ${{ secrets.ALIYUN_ACCESS_KEY_ID }}
       ALICLOUD_SECRET_KEY: ${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
@@ -96,19 +110,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # 部署镜像固定指向 ACR（FC 中国区拉不到 Docker Hub）；仅写入 GITHUB_ENV，不进 job output
       - name: Resolve Image Name
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            VERSION="${{ inputs.gitea_version }}"
-          else
-            VERSION="${GITHUB_REF_NAME#deploy/}"
-          fi
-          echo "TF_VAR_image=${{ secrets.ALIYUN_ACR_REGISTRY }}/${ACR_NAMESPACE}/${IMAGE_NAME}:${VERSION}" >> "$GITHUB_ENV"
+          TAG="${GITHUB_REF_NAME#provider/}"
+          echo "TF_VAR_image=${{ secrets.ALIYUN_ACR_REGISTRY }}/${ACR_NAMESPACE}/${IMAGE_NAME}:${TAG}" >> "$GITHUB_ENV"
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: '1.15.8'
+          terraform_version: '1.15.8' # 对齐本地环境
 
       - name: Terraform Init（OSS 远程状态）
         working-directory: manifests/terraform

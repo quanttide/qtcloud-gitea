@@ -35,11 +35,7 @@ FC 通过 Gitea 环境变量注入数据库、域名、目录和端口配置。G
 
 ## 使用
 
-推荐通过 GitHub Actions 部署：`.github/workflows/deploy.yml` 会构建 `src/container` 容器镜像并推送到 ACR `quanttide/qtcloud-gitea`，再执行 Terraform apply。手动触发：
-
-```sh
-gh workflow run deploy.yml -R quanttide/qtcloud-gitea -f gitea_version=28.5.0
-```
+通过 GitHub Actions 部署：推送 `provider/*` tag（如 `provider/v28.5.0`）触发 `.github/workflows/deploy-provider.yml`，构建 `src/provider` 容器镜像推送到 Docker Hub 与 ACR `quanttide/qtcloud-gitea`，再执行 Terraform apply。workflow 不提供手动触发入口。
 
 本地手动部署：
 
@@ -64,14 +60,8 @@ terraform apply -var-file=terraform.tfvars
 
 - quanttide-platform 的状态文件已存在，包含 VPC、交换机、安全组、RDS、NAS 文件系统及挂载点输出。
 - 共享 RDS 实例处于运行状态，白名单覆盖 FC 所在交换机网段 `10.0.1.0/24`。
-- ACR 仓库 `quanttide/qtcloud-gitea` 存在且可被 FC 同地域拉取，镜像标签固定为 Gitea 版本号（使用部署流水线时自动构建推送）。
-- NAS 上预建 Gitea 目录，属主与 FC 挂载 UID/GID 一致：
-
-```sh
-mkdir -p /mnt/gitea/qtcloud-gitea-prod/data/conf \
-  /mnt/gitea/qtcloud-gitea-prod/repositories
-chown -R 1000:1000 /mnt/gitea/qtcloud-gitea-prod
-```
+- ACR 仓库 `quanttide/qtcloud-gitea` 已由主账号创建（PUBLIC，FC 免凭证直拉），镜像标签由 `provider/*` tag 派生（workflow 只推不建仓库）。
+- NAS 上 Gitea 目录由容器启动脚本首次运行时自动创建并设置属主 `1000:1000`。
 
 ## 注意事项
 

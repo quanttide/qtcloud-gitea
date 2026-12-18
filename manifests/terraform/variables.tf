@@ -41,7 +41,7 @@ variable "oss_bucket_name" {
 }
 
 variable "image" {
-  description = "FC 容器镜像（ACR 地址）。由 CI 注入或 terraform.tfvars 提供；实例地址不写默认值"
+  description = "FC 容器镜像。由 CI 注入（TF_VAR_image 拼接 secret ALIYUN_ACR_REGISTRY 的实例地址）或 terraform.tfvars 提供；实例地址属敏感信息不写默认值"
   type        = string
 }
 
