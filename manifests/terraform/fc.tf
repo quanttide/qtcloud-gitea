@@ -67,7 +67,7 @@ resource "alicloud_fcv3_function" "this" {
       http_get_url          = "/api/healthz"
       initial_delay_seconds = 10
       period_seconds        = 10
-      timeout_seconds       = 5
+      timeout_seconds       = 3
       failure_threshold     = 3
       success_threshold     = 1
     }
