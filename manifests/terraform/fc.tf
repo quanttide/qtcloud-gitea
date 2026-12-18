@@ -54,7 +54,7 @@ resource "alicloud_fcv3_function" "this" {
     user_id  = var.fc_nas_user_id
     group_id = var.fc_nas_group_id
     mount_points {
-      server_addr = data.terraform_remote_state.platform.outputs.nas_mount_target_domains["k"]
+      server_addr = "${data.terraform_remote_state.platform.outputs.nas_mount_target_domains["k"]}:/"
       mount_dir   = var.nas_mount_dir
     }
   }
