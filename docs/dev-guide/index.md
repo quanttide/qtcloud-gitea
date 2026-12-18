@@ -206,17 +206,17 @@ https://<FC HTTP 触发器内网域名>
 - Gitea 的 `DOMAIN` 和 `ROOT_URL` 必须与该内网地址保持一致，以便克隆地址和回调地址正确。
 - 不配置公网 DNS、TLS 证书和自定义域名绑定，不触发 FC 自定义域名的阿里云 ICP 备案校验。
 
-`qtcloud provider` 与 Gitea FC 同属 `quanttide-platform` 的系统级 VPC 和安全组，访问方式与 `qtcloud` 访问 `qtcloud-pi` 私网地址一致：直接将该内网触发器地址作为基址使用（`terraform output -raw fc_http_intranet_url`），无需额外流量令牌。
+`qtcloud-pi` 服务沙箱与 Gitea FC 同属平台 VPC 网络时，访问方式与调用 `qtcloud-pi` 私网地址一致：直接将该内网触发器地址作为基址使用（`terraform output -raw fc_http_intranet_url`），无需额外流量令牌。`qtcloud-pi` 通过 `GITEA_BASE_URL` / `GITEA_TOKEN` 接收配置并透传给 Pi 进程。
 
 FC HTTP 触发器不提供原生 TCP/SSH 入口，Git SSH 暂不直接由 FC 提供。如必须保留 SSH 方式，需要部署独立 TCP 网关转发到 Gitea SSH 服务并单独验证；否则 Git 操作统一使用 HTTPS。
 
 ### 4.3 机器/API 接入
 
-`qtcloud-auth` 尚未提供 OAuth2 授权码与 OIDC 端点，Gitea 暂不接入统一登录；`qtcloud` 等服务通过 Gitea 本地机器账号与 PAT 访问 API/Git：
+`qtcloud-auth` 尚未提供 OAuth2 授权码与 OIDC 端点，Gitea 暂不接入统一登录；`qtcloud-pi` 等调用方通过 Gitea 本地机器账号与 PAT 访问 API/Git：
 
 - 机器账号使用普通 Gitea 用户（当前约定账号名 `qtcloud`），由管理员在 Gitea 内创建，不授予管理员权限。
 - 令牌通过 `POST /api/v1/users/{username}/tokens` 签发，调用时携带 `Authorization: token <PAT>` 或 `Authorization: Bearer <PAT>`。
-- 访问基址为 `terraform output -raw fc_http_intranet_url` 的内网触发器地址，调用方必须与 Gitea FC 位于同一 VPC，方式与 `qtcloud` 访问 `qtcloud-pi` 的私网基址一致。
+- 访问基址为 FC 内网触发器地址（`terraform output -raw fc_http_intranet_url`），调用方须与 Gitea FC 同 VPC；当前配置由 `qtcloud-pi` 持有。
 - 机器账号口令与 PAT 属于运行时密钥，不写入仓库或 Terraform 状态，由调用方的密钥管理保存。
 - Gitea 管理员账号与机器账号凭据由运维另行保管，不随部署产物分发。
 
@@ -366,7 +366,7 @@ CI 执行目录应独立于 Gitea 在线仓库目录。Runner 通过 Git 协议�
 ## 9. 验收标准
 
 - 内网访问：同 VPC 内其他 FC 函数可以通过 FC 内网 HTTPS 地址访问 Gitea。
-- qtcloud 内网接入：与 `qtcloud` 访问 `qtcloud-pi` 相同，`qtcloud provider` 可通过 Gitea FC 内网触发器地址访问（`/api/healthz` 返回 `status: pass`）。
+- qtcloud 内网接入：`qtcloud-pi` 可通过 Gitea 内网触发器访问（`/api/healthz` 返回 `status: pass`），配置由 `GITEA_BASE_URL` / `GITEA_TOKEN` 注入。
 - 机器/API 接入：`qtcloud` 机器账号使用 Gitea PAT 可以访问 Gitea API 与 Git over HTTPS，凭据不进入仓库或 Terraform 状态。
 - 公网入口：FC HTTP 触发器公网 URL 已关闭，不绑定自定义域名。
 - Git HTTP：同 VPC 内 FC 通过内网地址完成 Clone、Fetch、Push。
