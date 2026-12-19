@@ -48,13 +48,13 @@ variable "image" {
 variable "fc_cpu" {
   description = "FC 函数 CPU（vCPU）"
   type        = number
-  default     = 2
+  default     = 1
 }
 
 variable "fc_memory" {
   description = "FC 函数内存（MB）"
   type        = number
-  default     = 4096
+  default     = 1024
 }
 
 variable "fc_disk_size" {
@@ -78,7 +78,7 @@ variable "fc_instance_concurrency" {
 variable "fc_provisioned_instances" {
   description = "FC 预留实例数（0 表示不配置预留实例）"
   type        = number
-  default     = 1
+  default     = 0
 }
 
 variable "fc_internet_access" {

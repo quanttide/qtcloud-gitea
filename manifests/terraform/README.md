@@ -6,7 +6,7 @@ qtcloud-gitea 的应用级 Terraform 配置，在阿里云杭州地域部署自�
 
 本目录管理应用级资源：
 
-- FC 3.0 函数 `qtcloud-gitea-prod`、HTTP 触发器、预留实例和 FC 默认角色 `qtcloud-gitea-prod-fc`。
+- FC 3.0 函数 `qtcloud-gitea-prod`、HTTP 触发器和 FC 默认角色 `qtcloud-gitea-prod-fc`（默认不配置预留实例）。
 - Gitea 数据桶 `qtcloud-gitea-data` 及其 FC 角色访问策略。
 - 共享 RDS 上的数据库 `qtcloud_gitea` 与账号 `qtcloud_gitea`。
 
@@ -18,7 +18,7 @@ Gitea 不绑定自定义域名，不配置 DNS 和 TLS 证书。FC HTTP 触发�
 
 - RDS 数据库：`qtcloud_gitea`，创建在共享 RDS 实例上，账号 `qtcloud_gitea`，权限 `DBOwner`。
 - OSS 桶：`qtcloud-gitea-data`，私有、版本控制、SSE-OSS，对象前缀为 `lfs/`、`attachments/`、`backups/`、`bundles/`、`ci/`。
-- FC 函数：`qtcloud-gitea-prod`，自定义容器，端口 3000，2 vCPU、4 GiB 内存起步。
+- FC 函数：`qtcloud-gitea-prod`，自定义容器，端口 3000，1 vCPU、1 GiB 内存起步。
 - FC HTTP 触发器：关闭公网 URL，仅保留内网地址；同 VPC 内其他 FC 函数通过该地址访问 Gitea。
 - FC 默认角色：`qtcloud-gitea-prod-fc`，授予 VPC 网卡管理权限和数据桶最小读写权限。
 - Terraform state：`qtcloud-gitea/terraform.tfstate`，存放在 `quanttide-terraform-state` 桶。
@@ -67,7 +67,7 @@ terraform apply -var-file=terraform.tfvars
 ## 注意事项
 
 - 数据库密码会进入 Terraform 状态和 FC 环境变量，后续需要迁移到密钥管理或配置中心。
-- 当前 alicloud provider 未提供 FC 弹性伸缩配置资源；最大实例数需要继续在控制台或 `aliyun fc` CLI 设置为 1，Terraform 只管理预留实例 `target=1`。
+- 当前 alicloud provider 未提供 FC 弹性伸缩配置资源；最大实例数需要继续在控制台或 `aliyun fc` CLI 设置为 1。Terraform 默认不配置预留实例（`fc_provisioned_instances = 0`），实例按请求启动并在空闲后释放。
 - Gitea 不绑定自定义域名；FC HTTP 触发器公网 URL 已关闭，其他 FC 函数需与 Gitea FC 位于同一 VPC，使用 `terraform output fc_http_intranet_url` 得到的内网地址访问。
 - `qtcloud provider` 与 Gitea FC 同处平台 VPC 与安全组，可直接把 `fc_http_intranet_url` 作为基址访问 Gitea，方式与 `qtcloud` 访问 `qtcloud-pi` 的私网基址一致，无需额外流量令牌。
 - Gitea 的 `domain` 默认值与当前部署的 FC 内网触发器主机名一致；若重建函数或触发器导致内网地址变化，需同步更新 `variables.tf` 的 `domain` 默认值并重新 apply。

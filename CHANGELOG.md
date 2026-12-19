@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- 取消 FC 预留实例并将函数规格从 2 vCPU / 4 GiB 降为 1 vCPU / 1 GiB，避免按量实例常驻计费
 - 补充机器/API 接入说明：使用 Gitea 本地机器账号与 PAT，替代尚未实现的 qtcloud-auth OIDC 登录
 
 ## [0.1.0] - 2026-12-18

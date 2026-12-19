@@ -136,7 +136,7 @@ resource "alicloud_fcv3_trigger" "http" {
   })
 }
 
-# 预留实例：保持 Gitea 进程常驻并降低冷启动影响
+# 预留实例（默认不启用）：仅在 fc_provisioned_instances > 0 时为 Gitea 保持常驻
 resource "alicloud_fcv3_provision_config" "this" {
   count = var.fc_provisioned_instances > 0 ? 1 : 0
 
