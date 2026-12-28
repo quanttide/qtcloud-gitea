@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 新增开发者文档 `docs/dev-guide/storage-topology.md`：确立 RDS／NAS／OSS 三分职责，NAS 以 `qtcloud-gitea/<env>/` 独占根隔离并立 UID/NFS/启动依赖规范，OSS 规划 lfs/attachments/packages/actions 等前缀；记录本地实例与云端对应、直接上云初始化顺序，以及当前 Terraform 目录前缀与目标规范的差异
+- 新增开发者文档 `docs/dev-guide/positioning.md`：平台适配器定位（领域角色归 qtcloud-devops，不下沉适配器）
 - 新增开发者文档 `docs/dev-guide/cli.md`：定义 CLI 端位 `qtcloud-gitea`（crate `qtcloud-gitea-cli`）作为官方 `gt` 的量潮外壳，明确身份桥、命令面、配置与首版验收判据
 - 架构决议：跨网络调用统一走标准网关 `https://api.quanttide.com/qtcloud-gitea`（网关统一鉴权 + 适配层 VPC 回源），取代原「FC 仅内网触发器」访问模型；`docs/dev-guide/index.md` 文首与最终决议同步修订，引擎 FC/常驻容器形态保留为待实测项
 - 取消 FC 预留实例并将函数规格从 2 vCPU / 4 GiB 降为 1 vCPU / 1 GiB，避免按量实例常驻计费
