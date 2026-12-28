@@ -18,39 +18,37 @@
 
 ### 2.1 独占目录前缀
 
-共享 NAS 文件系统可被多个应用/环境挂载，但 qtcloud-gitea 只允许读写自己的独占根：
+共享 NAS 文件系统按**环境独立**：一个环境使用一个单独的 NAS 文件系统（当前只有 prod，即一个生产 NAS；未来开 staging 时另建独立 NAS，而不是在同一 NAS 里建环境子目录）。在该环境自己的 NAS 上，qtcloud-gitea 只允许读写自己的独占根：
 
 ```text
 <NAS 挂载点，容器内当前为 /mnt/gitea>
-└── qtcloud-gitea/                       # 本应用独占根：其他应用不得进入
-    └── prod/                            # 环境隔离：生产（staging 可选，结构相同）
-        ├── repositories/                # Git bare 仓库（NAS 的核心长期职责）
-        │   └── <org>/<repo>.git
-        ├── data/                        # Gitea APP_DATA_PATH
-        │   ├── conf/                    # 可选：文件型 app.ini（密钥优先走环境变量）
-        │   ├── lfs/                     # 未切 OSS 前的 LFS 过渡目录
-        │   ├── attachments/             # 未切 OSS 前的附件过渡目录
-        │   ├── avatars/                 # 用户头像
-        │   ├── repo-avatars/            # 仓库头像
-        │   ├── packages/                # 软件包
-        │   ├── actions_log/             # Actions 日志
-        │   ├── actions_artifacts/       # Actions 产物
-        │   ├── indexers/issues.bleve/   # 可重建索引
-        │   ├── queues/                  # 队列
-        │   ├── sessions/                # 会话
-        │   ├── tmp/local-repo/          # 临时克隆
-        │   └── home/                    # 运行用户 HOME（.gitconfig）
-        └── log/                         # 运行日志
+└── qtcloud-gitea/                       # 本应用在该环境 NAS 上的独占根
+    ├── repositories/                    # Git bare 仓库（NAS 的核心长期职责）
+    │   └── <org>/<repo>.git
+    ├── data/                            # Gitea APP_DATA_PATH
+    │   ├── conf/                        # 可选：文件型 app.ini（密钥优先走环境变量）
+    │   ├── lfs/                         # 未切 OSS 前的 LFS 过渡目录
+    │   ├── attachments/                 # 未切 OSS 前的附件过渡目录
+    │   ├── avatars/                     # 用户头像
+    │   ├── repo-avatars/                # 仓库头像
+    │   ├── packages/                    # 软件包
+    │   ├── actions_log/                 # Actions 日志
+    │   ├── actions_artifacts/           # Actions 产物
+    │   ├── indexers/issues.bleve/       # 可重建索引
+    │   ├── queues/                      # 队列
+    │   ├── sessions/                    # 会话
+    │   ├── tmp/local-repo/              # 临时克隆
+    │   └── home/                        # 运行用户 HOME（.gitconfig）
+    └── log/                             # 运行日志
 ```
 
 规范要点：
 
-1. **统一独占根 `qtcloud-gitea/`**：无论几套环境、几个临时实例，NAS 上所有本应用数据都收敛在这一个前缀下；禁止把仓库、数据直接散落在 NAS 根或别的应用目录里。
-2. **环境作为子目录隔离**：`prod/`、`staging/` 分开，避免测试实例误写生产仓库；环境内结构与 Gitea `APP_DATA_PATH` 对齐。
-3. **固定 UID/GID**：FC 挂载的 `user_id/group_id`（Terraform 变量 `fc_nas_user_id/fc_nas_group_id`）与 entrypoint `chown` 的 `USER_UID/USER_GID` 必须一致，保证多实例/重建后权限不变。
-4. **NFS 语义**：优先 NFSv4.0；确认文件锁、原子 rename、写后读一致性满足 Git 要求。已知默认挂载的 NFS 在多副本写后读上可能有可见性延迟，因此当前**保持单实例（最大实例数 1）**，不做多副本共享写。
-5. **挂载是启动硬依赖**：NAS 未挂载成功时不得让 Gitea 向容器本地空目录初始化仓库；entrypoint 应检查关键目录所在挂载点可写，失败即退出。
-6. **不使用 OSSFS 托管仓库**：OSS 挂载点（FC `oss_mount_config`）只用于只读/归档类辅助，不映射到 `repositories/`。
+1. **一环境一 NAS，NAS 内再用 `qtcloud-gitea/` 独占根隔离应用**：环境隔离由独立 NAS（及独立 RDS/OSS 凭据）保证，不靠目录层；同一 NAS 若还挂给别的应用，它们只能访问各自的前缀，禁止进入 `qtcloud-gitea/`。
+2. **固定 UID/GID**：FC 挂载的 `user_id/group_id`（Terraform 变量 `fc_nas_user_id/fc_nas_group_id`）与 entrypoint `chown` 的 `USER_UID/USER_GID` 必须一致，保证多实例/重建后权限不变。
+3. **NFS 语义**：优先 NFSv4.0；确认文件锁、原子 rename、写后读一致性满足 Git 要求。已知默认挂载的 NFS 在多副本写后读上可能有可见性延迟，因此当前**保持单实例（最大实例数 1）**，不做多副本共享写。
+4. **挂载是启动硬依赖**：NAS 未挂载成功时不得让 Gitea 向容器本地空目录初始化仓库；entrypoint 应检查关键目录所在挂载点可写，失败即退出。
+5. **不使用 OSSFS 托管仓库**：OSS 挂载点（FC `oss_mount_config`）只用于只读/归档类辅助，不映射到 `repositories/`。
 
 ### 2.2 最小目录初始化
 
@@ -88,8 +86,8 @@ oss://qtcloud-gitea-data/
 | 类别 | 本地 | 云端 |
 |---|---|---|
 | 数据库 | `~/gitea-data/data/gitea.db`（SQLite） | RDS PostgreSQL `qtcloud_gitea` |
-| Git 仓库 | `~/gitea-data/data/gitea-repositories/<org>/<repo>.git` | NAS `qtcloud-gitea/prod/repositories/<org>/<repo>.git` |
-| LFS/附件/头像/包 | `~/gitea-data/data/<类>/` | 过渡期 NAS `qtcloud-gitea/prod/data/<类>/`；目标 OSS 前缀 |
+| Git 仓库 | `~/gitea-data/data/gitea-repositories/<org>/<repo>.git` | 该环境 NAS `qtcloud-gitea/repositories/<org>/<repo>.git` |
+| LFS/附件/头像/包 | `~/gitea-data/data/<类>/` | 过渡期 NAS `qtcloud-gitea/data/<类>/`；目标 OSS 前缀 |
 | 索引/队列/会话 | `~/gitea-data/data/indexers|queues|jwt` | NAS/实例本地对应目录，可重建 |
 | 配置与密钥 | `~/gitea-data/custom/conf/app.ini` | FC 环境变量 + NAS `data/conf/`；密钥走密钥管理，不进 Git |
 | 备份/中继 | 临时 dump zip | OSS `backups/`、`bundles/` |
@@ -102,20 +100,20 @@ oss://qtcloud-gitea-data/
 3. 首次启动用 `INSTALL_LOCK=true` + 环境变量注入 RDS 连接、`SECRET_KEY/INTERNAL_TOKEN/JWT/LFS secret`、`ROOT_URL`；数据库由 Gitea 自动建表。
 4. 创建管理员与 `qtcloud` 机器账号、最小权限 PAT；关闭公开注册。
 5. 部署/配置适配层 provider 与网关登记（`api.quanttide.com/qtcloud-gitea`），网关只挂适配层一个后端。
-6. 用 `gt`/`qtcloud-gitea` 验收：建仓 → issue → `git push`/`clone` → LFS → 附件上传，并回读确认数据落在 RDS、NAS `qtcloud-gitea/prod/repositories`、OSS（如已切换）。
+6. 用 `gt`/`qtcloud-gitea` 验收：建仓 → issue → `git push`/`clone` → LFS → 附件上传，并回读确认数据落在 RDS、该环境 NAS 的 `qtcloud-gitea/repositories`、OSS（如已切换）。
 7. 本地实例保留为研究环境，不与云端双向同步。
 
 ## 6. 与当前 Terraform 实现的差异（待改造，不在本文档提交）
 
 现状（`manifests/terraform`，2026-12-28）：
 
-- NAS 挂载到容器 `/mnt/gitea`，`locals.tf` 的 `gitea_app_dir = /mnt/gitea/${var.project}-${var.environment}`，实际目录形如 `/mnt/gitea/qtcloud-gitea-prod`（应用与环境平铺在同一级，**没有统一的 `qtcloud-gitea/` 独占根**）。
+- NAS 挂载到容器 `/mnt/gitea`，`locals.tf` 的 `gitea_app_dir = /mnt/gitea/${var.project}-${var.environment}`，当前 prod 实际目录为 `/mnt/gitea/qtcloud-gitea-prod`（平铺命名，**还没有统一的 `qtcloud-gitea/` 独占根**；环境隔离目前靠 `project-env` 命名与独立 NAS，而非目录内分层）。
 - 所有 `GITEA__*` 数据路径（`repositories`、`lfs`、`attachment`、`avatars`、`packages` 等）都指向该 NAS 目录；OSS 桶与 RAM 策略已建，但 Gitea 尚未配置 S3 存储后端。
 - FC HTTP 触发器当前为 `disableURLInternet=true`（内网-only）；新网关方案要求经适配层回源，触发器是否保留公网 URL 取决于适配层与 FC 是否同 VPC（推荐适配层同 VPC 走内网，继续关闭公网 URL）。
 
 待改造项（下一轮 Terraform/entrypoint）：
 
-1. `gitea_app_dir` 调整为 `/mnt/gitea/qtcloud-gitea/${var.environment}`（或在不破坏既有部署的前提下，新建新前缀并做一次目录迁移）；entrypoint 基础路径同步。
+1. `gitea_app_dir` 调整为 `/mnt/gitea/qtcloud-gitea`（一环境一 NAS，根下不再带环境层）；entrypoint 基础路径同步。由于线上当前无 Gitea 函数、无真实数据，可直接用新前缀初始化，不涉及旧目录迁移；若未来已有数据再改前缀，需先停服并整体移动 NAS 目录。
 2. 按启用计划给 `lfs/attachment/packages/picture` 增加 OSS S3 环境变量与 RAM 权限，未启用的仍留 NAS。
 3. 明确适配层部署位置（同 VPC 的 FC 或常驻服务）与网关后端地址，再写网关登记；当前线上无 Gitea FC，不预造地址。
 4. 计算形态若从 FC 改为常驻容器 + 云盘，仓库可离开 NAS，但第 2 节目录隔离与第 3 节 OSS 规范继续适用。
