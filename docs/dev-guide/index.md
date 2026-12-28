@@ -1,6 +1,6 @@
 # Gitea 阿里云部署方案
 
-> 配套开发者文档：[CLI 端位（qtcloud-gitea）](cli.md)——定位为官方 `gt` 的量潮外壳，含身份桥、命令面与验收判据。
+> 配套开发者文档：[全局定位（平台适配器口径）](positioning.md) · [CLI 端位（qtcloud-gitea）](cli.md)——定位为官方 `gt` 的量潮外壳，含身份桥、命令面与验收判据。
 
 > **架构修订（2026-12-28，已拍板）**：本文第 4.2、9、10 节中「仅 FC 内网触发器、关闭公网 URL、不绑公网入口」的访问模型**被新决议取代**。CLI、lite/studio 与 agent 等跨网络调用方统一经标准网关访问：`https://api.quanttide.com/qtcloud-gitea`，由适配层 provider 在 VPC 内回源 Gitea（「网关统一鉴权 + VPC 回源」）。Gitea 引擎与 FC 触发器本身仍不直接对公网开放。网关不逐条展开 Gitea 路由，只挂适配层这一个后端，路径改写与透传由适配层负责。本文其余基础设施规划（NAS/RDS/OSS/GitHub 中继/Actions）继续有效；引擎是否从 FC 改为常驻容器为待实测项，见 [cli.md 第 8 节](cli.md#8-已拍板决议与待验证项)。
 

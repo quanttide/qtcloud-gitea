@@ -10,13 +10,13 @@
 
 Gitea 官方远程 CLI [`gt`](https://gitea.com/gitea/cli)（gitea-cli，已取代归档的 `tea`）已经覆盖仓库、issue、PR、release、Actions、包管理等实体操作，并提供 `--json` / `--jq` 与 CI 环境变量支持。
 
-`qtcloud-gitea` CLI **不重写这些能力**。它只做上游 CLI 不承担的三类事：
+`qtcloud-gitea` CLI **不重写这些能力**。它只做上游 CLI 不承担的三类平台侧工作：
 
-1. **身份与端点桥**：把量潮身份（当前为 Gitea 本地机器账号 + PAT，未来为 `qtcloud-auth` 身份云）接到 `gt` 的凭据存储与标准网关基址，用户不需要手工拼 `localhost` 或内网 FC 地址。
-2. **量潮语义命令**：把一个业务动作拆成对 Gitea 的多步调用（建 org + repo + webhook + 分支保护 + 标准仓文件；GitHub 同步；环境巡检）。
-3. **缺口补齐**：`gt` 未覆盖的管理面操作（批量账号、配置巡检、审计导出），直接调 Gitea `/api/v1/admin/*`；按仓库 AGENTS「缺口回流，不静默绕过」的规矩，每次临时脚本替代都要记成缺口。
+1. **身份与端点桥**：把本平台的访问入口（当前为 Gitea 本地机器账号 + PAT，未来可接 `qtcloud-auth`）接到 `gt` 的凭据存储与网关基址，用户不需要手工拼 `localhost` 或内网 FC 地址。
+2. **平台资源编排**：把一组原平台操作合成一次幂等调用（建 org + repo + 写平台内文件 + 配 webhook 与分支保护；触发 GitHub 中继同步机制；环境巡检）。
+3. **缺口补齐**：`gt` 未覆盖的平台管理面操作（批量账号、配置巡检、审计导出），直接调 Gitea `/api/v1/admin/*`；按仓库 AGENTS「缺口回流，不静默绕过」的规矩，每次临时脚本替代都要记成缺口。
 
-一句话边界：**实体操作归 `gt`，量潮工作流与身份归 `qtcloud-gitea`。**
+一句话边界：**实体操作归 `gt`，平台资源编排、入口与凭据归 `qtcloud-gitea`。** 本 CLI 不承载「提案箱／调度／事实源」等业务流程语义——那是 `qtcloud-devops` 领域层的定义，由领域命令调用本 CLI 的通用平台能力实现。
 
 ## 2. 命名与技术栈（遵循 qtcloud-devops 惯例）
 
@@ -77,14 +77,16 @@ git ls-remote "http://guo:${TOKEN}@localhost:3000/guo/cli-smoke-test.git"
 | `qtcloud-gitea auth status` | 回读配置与 gt 登录状态，不打印 token | 计划 |
 | `qtcloud-gitea doctor` | 检查：gt 存在且版本 ≥ 要求、base URL 可达（`/api/healthz`）、token 有效（`/api/v1/user`）、git 可用、credential store 可写；逐项给 `OK/WARN/FAIL` 与修复建议，退出码非零表示有 FAIL | 计划 |
 
-### 4.2 第二版：量潮语义命令（依赖适配层 provider 与网关落地）
+### 4.2 第二版：平台资源编排命令（依赖适配层 provider 与网关落地）
+
+下列命令只组合 Gitea 原生平台操作，不内置提案、裁决或发布流程；写入的文件内容与分支策略若来自上层领域规范，由调用方（或领域 CLI）通过参数/模板提供。
 
 | 命令 | 行为 |
 |---|---|
-| `qtcloud-gitea repo init <scope>/<repo>` | 幂等完成：建 org（若缺）→ 建私有仓 → 写入标准 `README.md` / `AGENTS.md` / `CHANGELOG.md` 骨架 → 配分支保护 → 注册 webhook 到适配层 → 回读仓库地址 |
-| `qtcloud-gitea repo clone <scope>/<repo>` | 用系统 `git clone`，凭据经 gt/credential helper，不把 token 写进 remote URL 持久化 |
-| `qtcloud-gitea sync github ...` | 触发/查询 GitHub 中继同步（对齐部署方案第 5 节的权威源与方向约定） |
-| `qtcloud-gitea admin ...` | 仅 `gt` 缺口的管理面：批量建机器账号、签发 scoped token、审计导出；每条子命令注明对应上游 issue/缺口 |
+| `qtcloud-gitea repo provision <org>/<repo>` | 幂等完成：建 org（若缺）→ 建私有仓 → 按传入模板写入文件 → 配分支保护 → 注册 webhook 到指定端点 → 回读仓库地址 |
+| `qtcloud-gitea repo clone <org>/<repo>` | 用系统 `git clone`，凭据经 gt/credential helper，不把 token 写进 remote URL 持久化 |
+| `qtcloud-gitea relay github ...` | 触发/查询 GitHub 中继同步的**平台机制**（同步任务、方向参数、状态回读）；同步方向与权威源规则由上层流程和部署方案约定，不在本命令内裁决 |
+| `qtcloud-gitea admin ...` | 仅 `gt` 缺口的平台管理面：批量建机器账号、签发 scoped token、审计导出；每条子命令注明对应上游 issue/缺口 |
 
 ### 4.3 明确不做
 
@@ -105,8 +107,8 @@ base_url = "http://localhost:3000"
 credential = "gt-file"
 
 [hosts.prod]
-base_url = "https://api.quanttide.com/gitea"
-credential = "qtcloud-auth"   # 未来：身份云交换
+base_url = "https://api.quanttide.com/qtcloud-gitea"
+credential = "qtcloud-auth"   # 未来：经身份云交换平台凭据
 ```
 
 配置优先级（高到低）：命令行参数 → 环境变量 → 配置文件 → 内置默认。
