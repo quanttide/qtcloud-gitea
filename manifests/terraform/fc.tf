@@ -54,7 +54,7 @@ resource "alicloud_fcv3_function" "this" {
     user_id  = var.fc_nas_user_id
     group_id = var.fc_nas_group_id
     mount_points {
-      server_addr = "${data.terraform_remote_state.platform.outputs.nas_mount_target_domains["k"]}:/"
+      server_addr = "${alicloud_nas_mount_target.gitea.mount_target_domain}:/"
       mount_dir   = var.nas_mount_dir
     }
   }
@@ -109,6 +109,11 @@ resource "alicloud_fcv3_function" "this" {
     GITEA__server__HTTP_PORT   = "3000"
     GITEA__server__DISABLE_SSH = "true"
 
+    # 实例已安装：锁安装页、关公开注册（账号由管理员/CLI 创建）
+    GITEA__security__INSTALL_LOCK             = "true"
+    GITEA__service__DISABLE_REGISTRATION      = "true"
+    GITEA__service__ALLOW_ONLY_EXTERNAL_REGISTRATION = "false"
+
     ALIBABA_CLOUD_ECS_METADATA = alicloud_ram_role.fc.role_name
   }
 
@@ -122,16 +127,17 @@ resource "alicloud_fcv3_function" "this" {
   }
 }
 
-# HTTP 触发器：仅保留 FC 内网入口，供同 VPC 内其他 FC 函数访问（不绑定自定义域名）
+# HTTP 触发器：当前开放公网 URL 供部署验收（独立 Gitea 自带账号/Token 鉴权，注册已关闭）。
+# 适配层 + 标准网关（api.quanttide.com/qtcloud-gitea）上线后，改回 disableURLInternet=true，仅 VPC 回源。
 resource "alicloud_fcv3_trigger" "http" {
   function_name = alicloud_fcv3_function.this.function_name
   trigger_name  = "http"
   trigger_type  = "http"
   qualifier     = "LATEST"
-  description   = "FC 内网访问入口（公网 URL 已关闭）"
+  description   = "HTTP 入口（网关适配层上线前临时公网可达）"
   trigger_config = jsonencode({
     authType           = "anonymous"
-    disableURLInternet = true
+    disableURLInternet = false
     methods            = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
   })
 }

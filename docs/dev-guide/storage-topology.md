@@ -6,8 +6,8 @@
 
 | 存储 | 职责 | 不允许做什么 |
 |---|---|---|
-| **RDS PostgreSQL** | 数据库：用户/组织、仓库元数据、Issue/PR、权限、Webhook、Token 哈希 | 不存 Git 对象与附件文件 |
-| **NAS（NFS POSIX）** | **Git bare 仓库的在线权威存储**，以及切换 OSS 前的运行时数据/资产过渡区 | 不用 OSSFS/对象存储替代 Git 仓库目录；不与其他应用混用目录 |
+| **RDS PostgreSQL** | 数据库：用户/组织、仓库元数据、Issue/PR、权限、Webhook、Token 哈希。使用该环境的 RDS 实例，在其上建独立库 `qtcloud_gitea` 与独立 DBOwner 账号 | 不存 Git 对象与附件文件；不与其他服务共用 database/账号 |
+| **NAS（NFS POSIX）** | **Git bare 仓库的在线权威存储**，以及切换 OSS 前的运行时数据/资产过渡区；qtcloud-gitea 在该环境使用独占 NAS，挂载 `/mnt/qtcloud-gitea` | 不用 OSSFS/对象存储替代 Git 仓库目录；不与其他应用共用文件系统 |
 | **OSS（S3 兼容）** | 增长型对象资产：LFS、附件、头像、仓库头像、包、Actions 日志/产物；备份、Git Bundle 中继、CI 归档 | 不直接挂载为 `repositories/`，不承载需要文件锁/原子 rename 的 Git 裸仓 |
 
 可重建态（bleve 索引、队列、Session、临时文件）放实例本地盘或 NAS 均可；索引丢失可重建。多实例/高可用时这些状态需要 Redis 与共享存储，当前单实例（FC 最大实例数 1）不涉及。
@@ -18,9 +18,11 @@
 
 ### 2.1 环境隔离是第一原则
 
-**不同环境（prod/staging/dev）的云资源必须物理隔离**：每个环境使用独立的 NAS 文件系统、独立 RDS、独立 OSS 桶与凭据；禁止跨环境共用有状态资源或在同一 NAS 内用环境子目录模拟隔离。当前只有 prod，即一个 `qtcloud-gitea-prod` NAS；未来开 staging 时另建 `qtcloud-gitea-staging`。
+**不同环境（prod/staging/dev）的有状态资源必须物理隔离**：每个环境一个 RDS 实例、一个 NAS、独立 OSS 桶（或独立桶前缀与凭据）；禁止跨环境共用数据库实例/NAS，也不在同一 NAS 内用环境子目录模拟隔离。当前只有 prod。
 
-在环境内部，这个 NAS 是 qtcloud-gitea **独占**的（不与其他应用共享），因此命名不重复叠加应用前缀：
+**同一环境内按服务做逻辑隔离**：多个服务共享该环境的 RDS 实例，但每个服务使用独立 database + 独立最小权限账号（qtcloud-gitea 为库 `qtcloud_gitea` + DBOwner 账号，即当前 Terraform 引用平台 prod RDS 的形态，**这是目标状态，不要求数据库实例独占**）；NAS 若为服务独占则用独立挂载点，若共享则用应用前缀；OSS 用桶内前缀隔离。
+
+在 NAS 侧，qtcloud-gitea 使用该环境一个**独占 NAS**（不与其他应用共享文件系统），命名与挂载如下：
 
 | 层 | 命名（prod 示例） | 说明 |
 |---|---|---|
@@ -115,21 +117,22 @@ oss://qtcloud-gitea-data-prod/
 6. 用 `gt`/`qtcloud-gitea` 验收：建仓 → issue → `git push`/`clone` → LFS → 附件上传，并回读确认数据落在 RDS、NAS 的 `/mnt/qtcloud-gitea/repositories`、OSS（如已切换）。
 7. 本地实例保留为研究环境，不与云端双向同步。
 
-## 6. 与当前 Terraform 实现的差异（待改造，不在本文档提交）
+## 6. 落地状态与剩余改造
 
-现状（`manifests/terraform`，2026-12-28）：
+### 已落地（provider/v0.1.1，2026-12-28）
 
-- NAS 来自平台远程 state 的共享挂载目标，挂载到容器 `/mnt/gitea`（`var.nas_mount_dir` 默认值），`locals.tf` 的 `gitea_app_dir = /mnt/gitea/${var.project}-${var.environment}`，当前 prod 实际数据目录为 `/mnt/gitea/qtcloud-gitea-prod`。这与目标形态有两处差距：**① 用的是平台共享 NAS 而不是 qtcloud-gitea 独占的环境 NAS；② 挂载点和目录两层语义重复（`gitea/qtcloud-gitea-prod`），不是 `/mnt/qtcloud-gitea` 单前缀。**
-- 所有 `GITEA__*` 数据路径（`repositories`、`lfs`、`attachment`、`avatars`、`packages` 等）都指向该 NAS 目录；OSS 桶与 RAM 策略已建，但 Gitea 尚未配置 S3 存储后端。
-- FC HTTP 触发器当前为 `disableURLInternet=true`（内网-only）；新网关方案要求经适配层回源，触发器是否保留公网 URL 取决于适配层与 FC 是否同 VPC（推荐适配层同 VPC 走内网，继续关闭公网 URL）。
+- **独占 NAS**：新建 `alicloud_nas_file_system.gitea`（prod，文件系统 ID `000qtr10ec0tvmmk64t`，NFS 性能型）+ VPC 访问组/规则（`10.0.0.0/16` RDWR、`no_squash`）+ 挂载点（主交换机 `vsw-bp1kr21682l6b48uvxpcf`）。
+- **挂载收敛**：FC `nas_config` 指向该挂载点并挂到 `/mnt/qtcloud-gitea`；`locals.tf` 的 `gitea_app_dir = /mnt/qtcloud-gitea`，其下直接 `repositories/`、`data/`、`log/`，不再拼 `qtcloud-gitea-prod` 子目录。
+- **entrypoint 容错**：NAS 根目录 `chown` 被 NFS 拒绝时只告警不退出（v0.1.1 镜像修复的故障）。
+- **数据库**：沿用平台 prod RDS 实例 `pgm-bp138z9baxr9bk50` 上的独立库 `qtcloud_gitea` 与 DBOwner 账号（共享实例 + 独立库即目标）。
+- **访问**：触发器当前临时开放公网 URL（`https://qtcloudtea-prod-eqpmuyoyoh.cn-hangzhou.fcapp.run`）供部署验收；已加 `INSTALL_LOCK=true`、`DISABLE_REGISTRATION=true`。
 
-待改造项（下一轮 Terraform/entrypoint）：
+### 剩余改造（未完成）
 
-1. **NAS 资源归属与命名**：为 qtcloud-gitea 建环境独占 NAS（prod 实例名 `qtcloud-gitea-prod`，与平台共享 NAS 解耦），FC `nas_config` 挂载到 `/mnt/qtcloud-gitea`；`locals.tf` 的 `gitea_app_dir` 直接等于该挂载点，其下为 `repositories/`、`data/`、`log/`，不再拼 `project-env` 子目录。entrypoint 的 `GITEA_WORK_DIR` 与建目录根同步。
-2. 由于线上当前无 Gitea 函数、无真实数据，直接用新 NAS/新前缀初始化即可，不涉及旧目录迁移；若以后在已有数据上改挂载布局，需先停服、整体复制 NAS 目录并校验。
-3. 按启用计划给 `lfs/attachment/packages/picture` 增加 OSS S3 环境变量与 RAM 权限（OSS 桶也应按环境独立，如 `qtcloud-gitea-data-prod`），未启用的仍留 NAS。
-4. 明确适配层部署位置（同 VPC 的 FC 或常驻服务）与网关后端地址，再写网关登记；当前线上无 Gitea FC，不预造地址。
-5. 计算形态若从 FC 改为常驻容器 + 云盘，仓库可离开 NAS，但第 2 节目录结构与第 3 节 OSS 规范继续适用。
+1. **OSS S3 后端未接入**：桶 `qtcloud-gitea-data` 与 FC RAM 策略已建，但 `lfs/attachment/packages/picture` 仍全部写 NAS。按启用计划补 `GITEA__lfs__STORAGE_TYPE=s3` 等环境变量、OSS endpoint/桶/前缀与 RAM 权限；新环境桶按 `<name>-<env>` 独立（prod 现沿用旧桶名，不强制重命名）。
+2. **网关收口**：适配层 provider 与 `api.quanttide.com/qtcloud-gitea` 未建；上线后触发器改回 `disableURLInternet=true`，由同 VPC 适配层回源。网关登记等适配层后端地址确定后再写，不预造。
+3. **计算形态验证**：FC 冻结/回收对 cron、队列、后台任务与 NAS 写后读的影响仍需观察；若不稳定，改为常驻容器 + 云盘（仓库可离开 NAS，本规范的目录结构与 OSS 分层继续适用）。
+4. **备份恢复演练**：当前仅有 RDS 自动备份与计划中的 dump 到 OSS，尚未做过恢复演练；恢复时密钥（SECRET/INTERNAL/JWT/LFS）必须一致，否则 token/2FA 失效。
 
 ## 7. 备份与恢复要点
 

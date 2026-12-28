@@ -5,3 +5,6 @@
 *.tfvars
 !terraform.tfvars.example
 tfplan
+
+# local secret tfvars
+*.secret.auto.tfvars

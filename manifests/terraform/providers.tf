@@ -1,4 +1,4 @@
-# 阿里云凭证通过环境变量或 ~/.aliyun/config.json + ALICLOUD_PROFILE 注入，不写入代码
+# 阿里云凭证通过环境变量（ALICLOUD_ACCESS_KEY/SECRET_KEY 或 ALICLOUD_PROFILE）注入，不写入代码
 provider "alicloud" {
   region = var.region
 }

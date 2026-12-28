@@ -35,7 +35,7 @@ variable "db_password" {
 }
 
 variable "oss_bucket_name" {
-  description = "Gitea 数据桶名（OSS 全局唯一）：LFS、附件、备份、Git Bundle 中转和 CI 产物"
+  description = "Gitea 数据桶名（OSS 全局唯一）：LFS、附件、备份、Git Bundle 中转和 CI 产物。当前 prod 沿用已建桶 qtcloud-gitea-data；新环境按 <name>-<env> 独立命名"
   type        = string
   default     = "qtcloud-gitea-data"
 }
@@ -100,13 +100,13 @@ variable "fc_nas_group_id" {
 }
 
 variable "nas_mount_dir" {
-  description = "NAS 文件系统挂载到 FC 容器内的目录"
+  description = "独占 NAS 挂载到 FC 容器内的目录（挂载点即应用名，其下直接 repositories/ 与 data/，不再拼环境子目录）"
   type        = string
-  default     = "/mnt/gitea"
+  default     = "/mnt/qtcloud-gitea"
 }
 
 variable "domain" {
-  description = "Gitea 访问域名（FC HTTP 触发器内网地址的主机名，需与 terraform output fc_http_intranet_url 一致）"
+  description = "Gitea 对外访问主机名。网关适配层上线前用 FC 公网触发器域名做部署验收；网关就绪后改为 api.quanttide.com/qtcloud-gitea 并配合路径改写"
   type        = string
-  default     = "qtcloudtea-prod-eqpmuyoyoh.cn-hangzhou-vpc.fcapp.run"
+  default     = "qtcloudtea-prod-eqpmuyoyoh.cn-hangzhou.fcapp.run"
 }
