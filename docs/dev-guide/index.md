@@ -1,5 +1,9 @@
 # Gitea 阿里云部署方案
 
+> 配套开发者文档：[CLI 端位（qtcloud-gitea）](cli.md)——定位为官方 `gt` 的量潮外壳，含身份桥、命令面与验收判据。
+
+> **架构修订（2026-12-28，已拍板）**：本文第 4.2、9、10 节中「仅 FC 内网触发器、关闭公网 URL、不绑公网入口」的访问模型**被新决议取代**。CLI、lite/studio 与 agent 等跨网络调用方统一经标准网关访问：`https://api.quanttide.com/qtcloud-gitea`，由适配层 provider 在 VPC 内回源 Gitea（「网关统一鉴权 + VPC 回源」）。Gitea 引擎与 FC 触发器本身仍不直接对公网开放。网关不逐条展开 Gitea 路由，只挂适配层这一个后端，路径改写与透传由适配层负责。本文其余基础设施规划（NAS/RDS/OSS/GitHub 中继/Actions）继续有效；引擎是否从 FC 改为常驻容器为待实测项，见 [cli.md 第 8 节](cli.md#8-已拍板决议与待验证项)。
+
 ## 1. 建设目标
 
 在阿里云函数计算 FC 上部署自托管 Gitea，为量潮内部项目提供稳定、可控的 Git 仓库服务。
@@ -388,7 +392,7 @@ CI 执行目录应独立于 Gitea 在线仓库目录。Runner 通过 Git 协议�
 - 仓库存储层：阿里云 NAS，通过 NFS 挂载。
 - 数据库层：阿里云 RDS PostgreSQL。
 - 对象存储层：阿里云 OSS。
-- 访问层：FC HTTP 触发器内网 HTTPS 地址，同 VPC 内其他 FC 函数直接访问；不绑定自定义域名，SSH 如需要经独立 TCP 网关接入。
+- 访问层：跨网络调用方经标准网关 `https://api.quanttide.com/qtcloud-gitea` 访问，网关指向适配层 provider，由适配层在 VPC 内回源；Gitea 引擎与 FC 触发器不直接对公网开放，VPC 内其他 FC 仍可走内网地址。SSH 如需要经独立 TCP 网关接入。〔2026-12-28 修订，取代原「仅内网触发器」口径，详见文首修订说明〕
 - 同步层：独立 Git Relay（海外 FC 函数）+ OSS 异步中转。
 - CI 层：后续独立建设 Gitea Actions Runner。
 

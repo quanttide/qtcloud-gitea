@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 新增开发者文档 `docs/dev-guide/cli.md`：定义 CLI 端位 `qtcloud-gitea`（crate `qtcloud-gitea-cli`）作为官方 `gt` 的量潮外壳，明确身份桥、命令面、配置与首版验收判据
+- 架构决议：跨网络调用统一走标准网关 `https://api.quanttide.com/qtcloud-gitea`（网关统一鉴权 + 适配层 VPC 回源），取代原「FC 仅内网触发器」访问模型；`docs/dev-guide/index.md` 文首与最终决议同步修订，引擎 FC/常驻容器形态保留为待实测项
 - 取消 FC 预留实例并将函数规格从 2 vCPU / 4 GiB 降为 1 vCPU / 1 GiB，避免按量实例常驻计费
 - 补充机器/API 接入说明：使用 Gitea 本地机器账号与 PAT，替代尚未实现的 qtcloud-auth OIDC 登录
 
